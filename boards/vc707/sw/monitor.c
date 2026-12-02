@@ -4,7 +4,7 @@
 // control registers (LiteX's liblitedram, the same code legend64's monitor uses), checks the
 // memory, and returns to start.S, which enters the BIOS.
 //
-// Runs in 32-bit protected mode from the ROM window (block RAM). Output is on COM1 (115200 8N1).
+// Runs in 32-bit protected mode from the ROM window (block RAM). Output is on the screen, with a copy on COM1 (115200 8N1).
 #include <stdint.h>
 #include "board.h"
 
@@ -22,10 +22,80 @@ static void uart_init(void) {
   outb(COM1 + 4, 0x03);               // DTR, RTS
 }
 
-void mon_putch(int c) {
-  if (c == '\n') mon_putch('\r');
+static void mon_putch_uart(int c) {
   while (!(inb(COM1 + 5) & 0x20)) ;
   outb(COM1, (uint8_t)c);
+}
+// ---------------------------------------------------------------- the screen
+// The VGA BIOS has not run yet, so the monitor sets up the 80x25 text mode itself: the standard
+// register values, the 16 colours, and the 8x16 font, which it finds in the VGA BIOS's ROM by
+// the shape of its 'A'. The VGA has its own memory, so this works before the DDR3 does.
+#define TEXT ((volatile uint16_t *)0xb8000)
+static int scr_on, scr_row, scr_col;
+static void vga_idx(uint16_t port, uint8_t i, uint8_t v) { outb(port, i); outb(port + 1, v); }
+static void scr_cursor(void) {
+  unsigned p = scr_row * 80 + scr_col;
+  vga_idx(0x3d4, 0x0e, p >> 8); vga_idx(0x3d4, 0x0f, p);
+}
+static void screen_init(void) {
+  static const uint8_t glyph_a[16] = {0, 0, 0x10, 0x38, 0x6c, 0xc6, 0xc6, 0xfe, 0xc6, 0xc6, 0xc6, 0xc6, 0, 0, 0, 0};
+  static const uint8_t seq[5] = {0x03, 0x00, 0x03, 0x00, 0x02};
+  static const uint8_t crtc[25] = {0x5f, 0x4f, 0x50, 0x82, 0x55, 0x81, 0xbf, 0x1f, 0x00, 0x4f, 0x0d, 0x0e, 0x00, 0x00,
+                                   0x00, 0x00, 0x9c, 0x8e, 0x8f, 0x28, 0x1f, 0x96, 0xb9, 0xa3, 0xff};
+  static const uint8_t gc[9] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x0e, 0x00, 0xff};
+  static const uint8_t ac[21] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x14, 0x07, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d,
+                                 0x3e, 0x3f, 0x0c, 0x00, 0x0f, 0x08, 0x00};
+  const uint8_t *rom = (const uint8_t *)0xc0000, *font = 0;
+  int i, j;
+  for (i = 65 * 16; i < 0x8000 - 16 && !font; i++) {
+    for (j = 0; j < 16 && rom[i + j] == glyph_a[j]; j++) ;
+    if (j == 16) font = rom + i - 65 * 16;
+  }
+  if (!font) return;
+  outb(0x3c2, 0x67);
+  for (i = 0; i < 5; i++) vga_idx(0x3c4, i, seq[i]);
+  vga_idx(0x3d4, 0x11, 0x0e);                               // the first eight CRTC registers unlocked
+  for (i = 0; i < 25; i++) vga_idx(0x3d4, i, crtc[i]);
+  for (i = 0; i < 9; i++) vga_idx(0x3ce, i, gc[i]);
+  (void)inb(0x3da);
+  for (i = 0; i < 21; i++) { outb(0x3c0, i); outb(0x3c0, ac[i]); }
+  outb(0x3c6, 0xff); outb(0x3c8, 0);                        // the 64 colours of the EGA
+  for (i = 0; i < 64; i++)
+    for (j = 0; j < 3; j++) outb(0x3c9, ((i >> (2 - j)) & 1) * 0x2a + ((i >> (5 - j)) & 1) * 0x15);
+  vga_idx(0x3c4, 0, 1); vga_idx(0x3c4, 2, 4); vga_idx(0x3c4, 4, 7); vga_idx(0x3c4, 0, 3);    // the font, to plane 2
+  vga_idx(0x3ce, 4, 2); vga_idx(0x3ce, 5, 0); vga_idx(0x3ce, 6, 0);
+  for (i = 0; i < 256; i++)
+    for (j = 0; j < 16; j++) ((volatile uint8_t *)0xa0000)[i * 32 + j] = font[i * 16 + j];
+  vga_idx(0x3c4, 0, 1); vga_idx(0x3c4, 2, 3); vga_idx(0x3c4, 4, 2); vga_idx(0x3c4, 0, 3);
+  vga_idx(0x3ce, 4, 0); vga_idx(0x3ce, 5, 0x10); vga_idx(0x3ce, 6, 0x0e);
+  for (i = 0; i < 80 * 25; i++) TEXT[i] = 0x0720;
+  (void)inb(0x3da); outb(0x3c0, 0x20);                      // the picture on
+  scr_row = scr_col = 0; scr_on = 1;
+  scr_cursor();
+}
+static void scr_putch(int c) {
+  if (c == '\r') scr_col = 0;
+  else if (c == '\n') { scr_col = 0; scr_row++; }
+  else {
+    if (scr_col == 80) { scr_col = 0; scr_row++; }
+    if (scr_row < 25) TEXT[scr_row * 80 + scr_col] = 0x0700 | (uint8_t)c;
+    scr_col++;
+  }
+  if (scr_row >= 25) {
+    int i;
+    for (i = 0; i < 80 * 24; i++) TEXT[i] = TEXT[i + 80];
+    for (; i < 80 * 25; i++) TEXT[i] = 0x0720;
+    scr_row = 24;
+    if (c != '\n' && c != '\r') { TEXT[24 * 80] = 0x0700 | (uint8_t)c; scr_col = 1; }
+  }
+  if (c == '\n') scr_cursor();
+}
+
+// to the screen, and a copy to COM1
+void mon_putch(int c) {
+  if (scr_on) scr_putch(c);
+  if (c == '\n') mon_putch_uart('\r');
+  mon_putch_uart(c);
 }
 
 // ---------------------------------------------------------------- delays, from the PIT
@@ -78,6 +148,7 @@ void main(void) {
   sim = (st & ST_SIM) != 0;
 
   uart_init();
+  screen_init();
   // the measured clock is not there until legend_freq's first count is over; until then, the nominal one
   uint32_t hz = sim ? 0 : br_read(BOARD_CLK_MEAS);
   if (hz == 0) hz = br_read(BOARD_CLK_HZ);

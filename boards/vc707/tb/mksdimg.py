@@ -35,7 +35,7 @@ img[P * 512:(P + 1) * 512] = bs
 # files: a small one first, so that LINUX.IMG does not begin at the first cluster
 files = [(b'README  TXT', b'the card of the simulation\r\n'),
          (b'LINUX   IMG', open(sys.argv[4], 'rb').read() if linux else
-          (b'The drive that is LINUX.IMG\r\n\0').ljust(512, b'\0') + bytes(range(256)) * 2 * 39)]
+          (b'The drive that is LINUX.IMG\r\n\0').ljust(512, b'\0') + bytes(range(256)) * 2 * 71)]
 fat = [0xfff8, 0xffff]
 dirent = b''
 cl = 2

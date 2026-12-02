@@ -294,7 +294,7 @@ static void finish_write(void) {
 }
 static void reset_drive(void) {
   uint32_t v = MG(IDE_BASE + 5);
-  regs.io_size = 0; regs.error = 0; regs.head = 0;
+  regs.io_size = 0; regs.error = 1; regs.head = 0;           // 1: the diagnostic a reset runs found nothing wrong
   regs.drive = (v >> 4) & 1;
   regs.lba = (v >> 6) & 1;
   regs.sector_count = 1;
@@ -449,7 +449,11 @@ int main(void) {
     regs.drive = 0; set_geometry(16, 63);
     image = find_image(&drives[1].base, &drives[1].nsect);
     if (!image) drives[1].nsect = 0;
-    else { regs.drive = 1; set_geometry(16, 63); regs.drive = 0; }
+    else {                      // a small image has a floppy's geometry, so that it has cylinders at all
+      regs.drive = 1;
+      if (drives[1].nsect >= 2 * 16 * 63) set_geometry(16, 63); else set_geometry(2, 18);
+      regs.drive = 0;
+    }
   }
   // the first controller's drives: bit 3 says the low bits are meant, {48-bit addresses, present}
   // for the master in bits 1:0; the same for the slave in bits 7 and 5:4

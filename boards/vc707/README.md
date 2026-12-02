@@ -103,6 +103,7 @@ function keys, Page Up or Down, or Alt yet.
 | `scripts/vivado_netlist.tcl`, `vivado_rtl.tcl` | the Vivado runs |
 | `constraints/z86_vc707_open.xdc` | pins and clocks |
 | `mapper-patches/` | the mapper commits this design needed, as patches (below) |
+| `dos/` | for the PC under DOS: `lboot.S` starts a Linux 1.0 kernel with a command line; the CoreMark port |
 | `tb/` | the PC with a memory model on the line port, legend64's SD card model and a test boot sector (`linuxboot.S`: one that starts a Linux 1.0 kernel); `tb_ne2000.sv`: the NE2000 with its streams looped back |
 
 Outside this directory: `rtl/pc/system.sv` has the `ext_io_*` port (the PC's byte-wide I/O bus,
@@ -150,9 +151,28 @@ about 92,000 LUTs (30%), 44,000 flip-flops, 293 block RAM tiles, timing met (wor
 `scripts/rtl_patches.py`: 2021.1 takes neither `$countones` of a signal nor a `defparam` after its
 instance; upstream uses 2024.2).
 
-Not yet right, or not yet tried, on the board: the second drive and the fix for the 200-line
-modes (simulated or reasoned, in no bitstream that has been run); Linux 1.0.9 started with
-LOADLIN shows nothing and stops before its console is up.
+Measured under DOS as DJGPP programs (GCC 12.2 `-O2 -march=pentiumpro`, CWSDPMI; the sources
+legend64's figures were made from, `dos/coremark_portme.c` the port; times from the PC's own
+8254, not checked against a wall clock):
+
+| LITE, 25 MHz | | per MHz |
+|---|---|---|
+| CoreMark, iterations/s | 34.1 | 1.36 |
+| Dhrystone 2.1, per second | 24,364 | 975 |
+| Whetstone, double precision, MIPS | 28.6 | 1.14 |
+| Doom 1.9 shareware, `-timedemo demo3`, frames/s | 11.0 | |
+
+Linux 1.0.9 (Slackware 2.0's `net` kernel): LOADLIN shows nothing; started from DOS as a boot
+sector would start it (`dos/lboot.S`, with `hd=15400,16,63 hd=8,16,63` because the BIOS's
+255-head geometry does not fit that driver's drive/head register) it decompresses, starts, and
+stops at `HD-controller reset failed`: the drive answered a reset with 0 in the error register,
+not 1. That is put right in `bmc/main.c` and has not been run on the board since; nor has the
+second drive been read there. In simulation the kernel loaded by `tb/linuxboot.S` fails its
+decompressor's CRC: the first 32 KiB loaded (at `1000:0000`) is not what is on the card, the
+rest is; unexplained.
+
+The boot monitor sets the text mode up itself (the font from the VGA BIOS's ROM) and prints on
+the screen with a copy to COM1 (simulated; not yet in a bitstream that has been run).
 
 **The open flow** maps the design (mapper at `312f072`, 25 MHz, no timing-driven passes; LITE
 with everything above): 338,481 LUT1..LUT6 cells (117,815 LUT6), 55,115 flip-flops, 11,080

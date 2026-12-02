@@ -19,6 +19,42 @@ _start:
     movw  $0x1000, %dx
 1:  movw  $64, %cx
     call  load
+#ifdef SUMS                     /* the sum of each sector's words in the first chunk, to compare with the file's */
+    cmpw  $6, %bx
+    jne   6f
+    pushw %ds
+    movw  %dx, %ds
+    xorw  %si, %si
+    movw  $64, %bp
+5:  xorw  %di, %di
+    movw  $0x100, %cx
+3:  lodsw
+    addw  %ax, %di
+    loop  3b
+    movw  $4, %cx
+4:  rolw  $4, %di
+    movw  %di, %ax
+    andb  $15, %al
+    addb  $0x90, %al
+    daa
+    adcb  $0x40, %al
+    daa
+    movb  $0x0e, %ah
+    pushw %bx
+    movw  $7, %bx
+    int   $0x10
+    popw  %bx
+    loop  4b
+    movw  $0x0e20, %ax
+    pushw %bx
+    movw  $7, %bx
+    int   $0x10
+    popw  %bx
+    decw  %bp
+    jnz   5b
+    popw  %ds
+6:
+#endif
     addw  $64, %bx
     addw  $0x0800, %dx
     cmpw  $(6 + KSECTS), %bx
