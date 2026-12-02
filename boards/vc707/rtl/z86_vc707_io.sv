@@ -31,6 +31,8 @@ module z86_vc707_io #(
     input  logic        clk,
     input  logic        rst,
     input  logic [31:0] clk_meas_hz,
+    input  logic [31:0] bmc_status,    // the board controller's (bmc/main.c): bit 31 ready, bit 30 no card, the card's blocks
+    input  logic [15:0] eth_status,    // legend_sgmii's (asynchronous): bit 0 link up, bit 1 PHY ready
 
     // PC I/O port bus
     input  logic [15:0] io_address,
@@ -123,6 +125,8 @@ module z86_vc707_io #(
   );
 
   logic [31:0] board_q;
+  logic [15:0] eth_status_m, eth_status_s;
+  always_ff @(posedge clk) begin eth_status_m <= eth_status; eth_status_s <= eth_status_m; end
   always_comb begin
     unique case (b_addr[7:2])
       6'h00:   board_q = {24'b0, led};
@@ -131,6 +135,8 @@ module z86_vc707_io #(
       6'h03:   board_q = CLK_HZ;
       6'h04:   board_q = BUILD_ID;
       6'h05:   board_q = clk_meas_hz;
+      6'h06:   board_q = {16'b0, eth_status_s};
+      6'h07:   board_q = bmc_status;
       default: board_q = 32'h0;
     endcase
   end

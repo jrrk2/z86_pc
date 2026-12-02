@@ -45,10 +45,14 @@ $(OUT)/rom_lo.hex: sw/*.c sw/*.S sw/*.h sw/ddr/* sw/link.ld scripts/mkrom.py $(P
 	$(MAKE) -C sw OUT=$(OUT)/sw LEGEND64_DIR=$(LEGEND64_DIR) BIOS_ENTRY_SEG=$$seg BIOS_ENTRY_OFF=$$off
 	$(PYTHON) scripts/mkrom.py --vga $(PC)/firmware/boot1.rom --bios $(PC)/firmware/boot0.rom \
 		--monitor $(OUT)/sw/monitor.bin --option $(OUT)/sw/vgacon.bin --out $(OUT)
-rom: $(OUT)/rom_lo.hex
+rom: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
+# the board controller's program (the SD card as the IDE disk)
+$(OUT)/bmc.hex: bmc/main.c bmc/crt0.S bmc/link.ld bmc/Makefile
+	$(MAKE) -C bmc OUT=$(OUT)/bmc LEGEND64_DIR=$(LEGEND64_DIR)
+	cp $(OUT)/bmc/bmc.hex $@
 
 # ---------------------------------------------------------------- open flow
-project: $(OUT)/rom_lo.hex
+project: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
 	$(MAKE) -C $(CPU) microcode-rtl PYTHON=$(PYTHON)
 	$(PYTHON) scripts/prepare.py --out $(OUT) --z86-dir $(CPU) --lowrisc $(LOWRISC_DIR)
 	$(PYTHON) scripts/gen_project.py --out $(OUT) --legend64 $(LEGEND64_DIR) --mapper $(MAPPER) \
@@ -76,7 +80,7 @@ vivado:
 # The same sources through Vivado from RTL (synthesis, place and route), into $(OUT)/vivado_rtl.
 # VIVADO_STOP=synth stops after synthesis.
 VIVADO_STOP ?=
-vivado-rtl: $(OUT)/rom_lo.hex
+vivado-rtl: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
 	$(MAKE) -C $(CPU) microcode-rtl PYTHON=$(PYTHON)
 	mkdir -p $(OUT)/vivado_rtl
 	$(PYTHON) scripts/prepare.py --out $(OUT)/vivado_rtl --z86-dir $(CPU) --lowrisc $(LOWRISC_DIR) --vivado
@@ -94,12 +98,13 @@ SDSRC := $(LOWRISC_DIR)/fpga/board/vc707/src
 SD_MODEL ?= $(LEGEND64_DIR)/build/dual-issue/fpga/tb/sd_model.sv
 SIM_ARGS ?=
 SIM_THREADS ?= 8
+SIM_VFLAGS ?=
 sim-build:
 	$(MAKE) -C $(CPU) microcode-rtl PYTHON=$(PYTHON)
 	mkdir -p $(SIM)
 	$(PYTHON) $(PC)/tools/sources.py | grep -v -e z86_pc_sim.sv -e sdram_sim.v > $(SIM)/platform.f
 	cd $(CPU) && VERILATOR_ROOT=$(VERILATOR_SIM_ROOT) $(VERILATOR_SIM_ROOT)/bin/verilator --binary --timing --no-assert \
-		--x-initial fast --x-assign fast -O3 -o tb_z86_vc707_soc --top-module tb_z86_vc707_soc $(foreach d,$(DEFINES),-D$(d)) -DZ86_L2 \
+		--x-initial fast --x-assign fast -O3 -o tb_z86_vc707_soc --top-module tb_z86_vc707_soc $(SIM_VFLAGS) $(foreach d,$(DEFINES),-D$(d)) -DZ86_L2 \
 		'-DZ86_MICROCODE_DIR="$(CPU)/.build/microcode-rtl"' $(if $(filter-out 0,$(SIM_THREADS)),--threads $(SIM_THREADS)) \
 		-Wno-fatal -Wno-PINMISSING -Wno-TIMESCALEMOD -Wno-PINCONNECTEMPTY -Wno-USEBEFOREDECL -Wno-BLKANDNBLK \
 		-f rtl/files.f -f $(SIM)/platform.f $(PC)/rtl/pc_memory.sv \
@@ -107,21 +112,23 @@ sim-build:
 		+incdir+$(LOWRISC_DIR)/src/main/verilog $(addprefix $(SDSRC)/,sd_crc_7.v sd_crc_16.v sd_cmd_serial_host.v sd_data_serial_host.sv sd_top.sv sd_periph.sv) \
 		$(SD_MODEL) \
 		$(PC)/boards/vc707/rtl/z86_vc707_mem.sv $(PC)/boards/vc707/rtl/z86_vc707_io.sv $(PC)/boards/vc707/rtl/z86_vc707_keys.sv \
+		$(PC)/boards/vc707/rtl/z86_vc707_ne2000.sv $(LEGEND64_DIR)/fpga/rtl/legend_eth.sv \
+		$(PC)/boards/vc707/rtl/z86_vc707_bmc.sv $(PC)/boards/vc707/rtl/third_party/picorv32.v \
 		$(PC)/boards/vc707/rtl/z86_vc707_soc.sv $(PC)/boards/vc707/tb/tb_z86_vc707_soc.sv \
 		--Mdir $(SIM)/obj -j 0 -CFLAGS "-O3 -march=native" > $(SIM)/build.log 2>&1 || (tail -20 $(SIM)/build.log; exit 1)
-sim: $(OUT)/rom_lo.hex
+sim: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
 	@test -x $(SIM)/obj/tb_z86_vc707_soc || $(MAKE) sim-build
-	cp $(OUT)/rom_lo.hex $(OUT)/rom_hi.hex $(SIM)/
+	cp $(OUT)/rom_lo.hex $(OUT)/rom_hi.hex $(OUT)/bmc.hex $(SIM)/
 	cd $(SIM) && obj/tb_z86_vc707_soc $(SIM_ARGS)
 # the same with a card in the slot: its boot sector reads and writes through INT 13h
-$(SIM)/sd.img: tb/sdboot.S
+$(SIM)/sd.img: tb/sdboot.S tb/mksdimg.py
 	@mkdir -p $(SIM)
 	$(CC) -m32 -c tb/sdboot.S -o $(SIM)/sdboot.o
 	ld -m elf_i386 -Ttext 0x7c00 -e _start --oformat binary -o $(SIM)/sdboot.bin $(SIM)/sdboot.o
-	$(PYTHON) -c "import sys; b=open('$(SIM)/sdboot.bin','rb').read(); t=b'The second sector, read through INT 13h\\r\\n\\0'; open('$@','wb').write(b+t+bytes(512-len(t))+bytes(1022*512))"
-sim-sd: $(OUT)/rom_lo.hex $(SIM)/sd.img
+	$(PYTHON) tb/mksdimg.py $(SIM)/sdboot.bin $@
+sim-sd: $(OUT)/rom_lo.hex $(OUT)/bmc.hex $(SIM)/sd.img
 	@test -x $(SIM)/obj/tb_z86_vc707_soc || $(MAKE) sim-build
-	cp $(OUT)/rom_lo.hex $(OUT)/rom_hi.hex $(SIM)/
+	cp $(OUT)/rom_lo.hex $(OUT)/rom_hi.hex $(OUT)/bmc.hex $(SIM)/
 	cd $(SIM) && obj/tb_z86_vc707_soc +sdimg=sd.img $(SIM_ARGS)
 
 clean:

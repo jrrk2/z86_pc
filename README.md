@@ -57,8 +57,8 @@ Both boards share the unified platform RTL (`boards/kv260/rtl/`) and build scrip
 
 [`boards/vc707/`](boards/vc707/README.md) puts the PC on a VC707 (`XC7VX485T`) with no host processor: the BIOS and a
 boot monitor are in block RAM, the monitor brings up the DDR3 (LiteDRAM), the VGA is on the HDMI connector, the board's
-USB UART is COM1, console and keyboard, and the SD card is the hard disk (INT 13h). Built with Vivado from RTL it boots
-FreeDOS from the card. It was begun as a place-and-route benchmark for the open
+USB UART is COM1, console and keyboard, the SD card is an IDE disk (a PicoRV32 beside the PC is the drive), and there is
+an NE2000 on the board's Ethernet. Built with Vivado from RTL it boots FreeDOS from the card, on the network, and runs Doom. It was begun as a place-and-route benchmark for the open
 [synthgui](https://github.com/jrrk2/synthgui) flow (Verilator synthesis mapper, nextpnr, prjxray), which does not yet
 give a working design of it.
 

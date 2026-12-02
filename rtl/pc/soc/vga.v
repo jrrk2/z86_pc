@@ -1227,10 +1227,15 @@ reg memory_row_scan_double;
 // instead of applying the CRTC's physical two-scanline repeat a second time.
 wire scanline_skip_vertical_repeat = ONDEMAND_SCANOUT &&
 	(crtc_vertical_doublescan || crtc_row_max == 5'd1);
+// The CRTC's scan doubling bit (register 9, bit 7) shows every scanline twice. A row height
+// of two (the 200-line modes: mode 13h has row_max = 1 and the bit clear) is not that: the row
+// counter below already shows each row row_max + 1 times, and taking it for scan doubling as
+// well showed each row four times, the top half of the picture filling the screen.
+wire row_scan_doubling = !ONDEMAND_SCANOUT && crtc_vertical_doublescan;
 always @(posedge clk_vga) if (render_ce) begin
-	if(render_vertical_doublescan && (dot_memory_load_first_in_frame || dot_memory_load_first_in_line_matched)) memory_row_scan_double <= 1'b1;
-	else if(render_vertical_doublescan && dot_memory_load_first_in_line) memory_row_scan_double <= ~memory_row_scan_double;
-	else if(~render_vertical_doublescan || dot_memory_load_vertical_retrace_start) memory_row_scan_double <= 1'b0;
+	if(row_scan_doubling && (dot_memory_load_first_in_frame || dot_memory_load_first_in_line_matched)) memory_row_scan_double <= 1'b1;
+	else if(row_scan_doubling && dot_memory_load_first_in_line) memory_row_scan_double <= ~memory_row_scan_double;
+	else if(~row_scan_doubling || dot_memory_load_vertical_retrace_start) memory_row_scan_double <= 1'b0;
 end
 
 //do not change charmap in the middle of a character row scan

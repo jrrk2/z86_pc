@@ -31,13 +31,6 @@ init:
     movw  %ax, OLD_INT*4+2
     movw  $handler, 0x10*4
     movw  %cs, 0x10*4+2
-    /* INT 13h: the monitor's entry for the SD card (start.S, D000:0004), the BIOS's own to INT 66h */
-    movw  0x13*4, %ax
-    movw  %ax, 0x66*4
-    movw  0x13*4+2, %ax
-    movw  %ax, 0x66*4+2
-    movw  $4, 0x13*4
-    movw  $0xd000, 0x13*4+2
     popw  %ds
     popw  %ax
     popfw

@@ -657,11 +657,35 @@ set_property -dict {PACKAGE_PIN AU31 IOSTANDARD LVCMOS18} [get_ports {sdio_dat[1
 set_property -dict {PACKAGE_PIN AV31 IOSTANDARD LVCMOS18} [get_ports {sdio_dat[2]}]
 set_property -dict {PACKAGE_PIN AT30 IOSTANDARD LVCMOS18} [get_ports {sdio_dat[3]}]
 
+# SGMII to the Marvell PHY, 125 MHz reference (legend64's)
+set_property PACKAGE_PIN AH8 [get_ports sgmii_refclk_p]
+set_property PACKAGE_PIN AH7 [get_ports sgmii_refclk_n]
+set_property PACKAGE_PIN AN2 [get_ports sgmii_txp]
+set_property PACKAGE_PIN AN1 [get_ports sgmii_txn]
+set_property PACKAGE_PIN AM8 [get_ports sgmii_rxp]
+set_property PACKAGE_PIN AM7 [get_ports sgmii_rxn]
+set_property -dict {PACKAGE_PIN AJ33 IOSTANDARD LVCMOS18} [get_ports eth_rst_n]
+
 create_clock -name sys_clk_p -period 5.0 [get_ports sys_clk_p]
 create_clock -name clk_sys -period 40.000 [get_nets clk_sys]
 set_clock_groups -group [get_clocks -of [get_nets clk_sys]] -group [get_clocks -of [get_nets mem_clk]] -asynchronous
-# SD card: the registers on its lines are in the pads; the card's clock is a quarter of the system
-# clock or slower and data changes half a card clock from the edge that takes it
-set_property IOB TRUE [get_ports {sdio_clk sdio_cmd sdio_dat[*]}]
-set_false_path -to [get_ports {sdio_clk sdio_cmd sdio_dat[*]}]
-set_false_path -from [get_ports {sdio_cmd sdio_dat[*]}]
+# Ethernet, as legend64's open-flow constraints have it: the transceiver's clocks on their nets,
+# and the places of its clocking cells
+create_clock -name sgmii_refclk_p -period 8.0 [get_ports sgmii_refclk_p]
+create_clock -name eth_tx_clk -period 8.0 [get_nets eth_tx_clk]
+create_clock -name eth_rx_clk -period 8.0 [get_nets eth_rx_clk]
+create_clock -name eth_txout -period 16.0 [get_nets u_eth.i_phy.k7_1000basex_s7mmcm0_clkin_signal]
+create_clock -name eth_rxout -period 16.0 [get_nets u_eth.i_phy.k7_1000basex_rxoutclk_rebuffer]
+set_clock_groups -group [get_clocks -of [get_nets eth_tx_clk]] -group [get_clocks -of [get_nets eth_rx_clk]] -asynchronous
+set_clock_groups -group [get_clocks -of [get_nets eth_tx_clk]] -group [get_clocks -of [get_nets clk_sys]] -asynchronous
+set_clock_groups -group [get_clocks -of [get_nets eth_rx_clk]] -group [get_clocks -of [get_nets clk_sys]] -asynchronous
+set_property LOC GTXE2_CHANNEL_X1Y1 [get_cells u_eth.i_phy.GTXE2_CHANNEL]
+set_property LOC IBUFDS_GTE2_X1Y0 [get_cells u_eth.i_phy.IBUFDS_GTE2]
+set_property LOC MMCME2_ADV_X0Y6 [get_cells u_eth.i_phy.MMCME2_ADV]
+set_property LOC MMCME2_ADV_X0Y3 [get_cells u_eth.i_phy.MMCME2_ADV_1]
+set_property LOC BUFGCTRL_X0Y2 [get_cells u_eth.i_phy.bufg_rxoutrebuf]
+set_property LOC BUFGCTRL_X0Y3 [get_cells u_eth.i_phy.bufg_txoutrebuf]
+set_property LOC BUFGCTRL_X0Y5 [get_cells u_eth.i_phy.bufg_ethrx62]
+set_property LOC BUFGCTRL_X0Y6 [get_cells u_eth.i_phy.bufg_ethrx125]
+set_property LOC BUFGCTRL_X0Y16 [get_cells u_eth.i_phy.bufg_ethtx62]
+set_property LOC BUFGCTRL_X0Y17 [get_cells u_eth.i_phy.bufg_ethtx125]

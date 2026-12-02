@@ -15,6 +15,11 @@
 #define BOARD_CLK_HZ   0x2000000cu
 #define BOARD_BUILD_ID 0x20000010u
 #define BOARD_CLK_MEAS 0x20000014u
+#define BOARD_ETH      0x20000018u    // bit 0 link up, bit 1 PHY ready
+#define BOARD_BMC      0x2000001cu    // the board controller: bit 31 ready, bit 30 no card, the card's blocks
+#define   BMC_READY    0x80000000u
+#define   BMC_NO_CARD  0x40000000u
+#define   BMC_IMAGE    0x20000000u    // LINUX.IMG is the second IDE drive
 #define DDR_CSR_BASE   0x40000000u
 #define FLASH_BASE     0x60000000u
 

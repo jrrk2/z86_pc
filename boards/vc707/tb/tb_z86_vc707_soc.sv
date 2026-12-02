@@ -13,6 +13,7 @@
 // +expect_post=77 is the BIOS's first code after the monitor.
 module tb_z86_vc707_soc;
   localparam int unsigned CLK_HZ = 25_000_000;
+  parameter  int unsigned SD_BLOCKS = 2048;        // the card of the simulation, in 512-byte blocks
   localparam int unsigned BAUD   = 1_000_000;      // 25 clocks a bit (the UART oversamples 16 times)
 
   logic clk = 1'b0, rst;
@@ -46,6 +47,9 @@ module tb_z86_vc707_soc;
       .fl_addr(), .fl_dq_i(16'hffff), .fl_dq_o(), .fl_dq_t(), .fl_ce_n(), .fl_oe_n(), .fl_we_n(), .fl_adv_n(),
       .boot_stage, .bios_loaded, .first_instruction, .post_code, .post_write, .cpu_cs, .cpu_eip,
       .bios_dbg_byte, .bios_dbg_we,
+      .eth_rx_clk(clk), .eth_rx_rst(rst), .eth_rx_tdata(8'h00), .eth_rx_tvalid(1'b0), .eth_rx_tlast(1'b0),
+      .eth_rx_tuser(1'b0), .eth_tx_clk(clk), .eth_tx_rst(rst), .eth_tx_tdata(), .eth_tx_tvalid(), .eth_tx_tlast(),
+      .eth_tx_tready(1'b1), .eth_status(16'h0),
       .sd_clk_o(s_clk_o), .sd_clk_oe(s_clk_oe), .sd_cmd_o(s_cmd_o), .sd_cmd_oe(s_cmd_oe), .sd_cmd_i(s_cmd),
       .sd_dat_o(s_dat_o), .sd_dat_oe(s_dat_oe), .sd_dat_i(s_dat)
   );
@@ -78,7 +82,7 @@ module tb_z86_vc707_soc;
     assign s_dat[gi] = s_dat_oe ? s_dat_o[gi] : (sd_in && c_dat_oe[gi]) ? c_dat_o[gi] : 1'b1;
   end
 `ifndef NO_SD_MODEL
-  sd_model #(.BLOCKS(2048)) sd (.clk(s_clk & sd_in), .cmd_i(s_cmd), .cmd_o(c_cmd_o), .cmd_oe(c_cmd_oe),
+  sd_model #(.BLOCKS(SD_BLOCKS)) sd (.clk(s_clk & sd_in), .cmd_i(s_cmd), .cmd_o(c_cmd_o), .cmd_oe(c_cmd_oe),
                                 .dat_i(s_dat), .dat_o(c_dat_o), .dat_oe(c_dat_oe));
   initial if ($value$plusargs("sdimg=%s", sdfile)) begin
     sd_in = 1'b1;
@@ -217,10 +221,11 @@ module tb_z86_vc707_soc;
   endtask
 
   // ------------------------------------------------------------------ run
-  longint unsigned cycles = 0, max_cycles = 30_000_000;
+  longint unsigned cycles = 0, max_cycles = 30_000_000, text_every = 0;
   int              expect_post = -1;
   initial begin
     void'($value$plusargs("max_cycles=%d", max_cycles));
+    void'($value$plusargs("text_every=%d", text_every));
     void'($value$plusargs("expect_post=%h", expect_post));
   end
   always_ff @(posedge clk) begin
@@ -241,6 +246,7 @@ module tb_z86_vc707_soc;
                cycles, line_reads, line_writes);
       $finish;
     end
+    if (text_every != 0 && cycles != 0 && cycles % text_every == 0) show_text_screen();
     if (cycles >= max_cycles) begin
       $display("FAIL: %0d cycles; stage %0d, %04x:%08x, handed over %0d, last POST %02x", cycles, boot_stage,
                cpu_cs, cpu_eip, handed_over, post_last);

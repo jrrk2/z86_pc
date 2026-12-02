@@ -70,6 +70,7 @@ def main():
                     if f.suffix in ('.sv', '.v') and f.name not in SKIP)
     files += [src / 'z86' / n for n in names]
     files += sorted((src / 'board').glob('*.sv')) + sorted((src / 'board').glob('*.v'))
+    files += sorted((src / 'board/third_party').glob('*.v'))
     files += [src / 'sdhost' / n for n in SDHOST]
     files += [f.resolve() for f in args.extra]
     (args.out / 'sources.f').write_text(''.join(f'{f}\n' for f in files))

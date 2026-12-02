@@ -48,11 +48,16 @@ xdc = re.sub(r'(create_clock -name clk_sys -period )[0-9.]+', lambda m: f'{m.gro
 
 sources = (out / 'sources.f').read_text().split()
 sources += [str(legend / 'fpga/rtl' / f) for f in
-            ('legend_uart16550.sv', 'legend_flash.sv', 'litedram_line_adapter.sv')]
+            ('legend_uart16550.sv', 'legend_flash.sv', 'litedram_line_adapter.sv', 'legend_eth.sv',
+             'legend_sgmii.sv')]
+ethmin = Path.home() / 'synthgui/projects/vc707_ethmin-src'
+sources += [str(ethmin / f) for f in ('liteeth_sgmii_phy.v', 'eth_mac_1g.sv', 'axis_gmii_rx.sv', 'rgmii_lfsr.sv')]
+sources.append(str(legend / 'fpga/third_party/verilog-ethernet/axis_gmii_tx.sv'))
 sources.append(str(legend / 'build/synthgui/litedram_core_open.v'))
 
 params = [f'-GSYS_DIV={div:.3f}', f'-GCLK_HZ={clk_hz}', f'-GBUILD_ID={args.build_id}',
           f"-GROM_LO_HEX='\"{out}/rom_lo.hex\"'", f"-GROM_HI_HEX='\"{out}/rom_hi.hex\"'",
+          f"-GBMC_HEX='\"{out}/bmc.hex\"'",
           f"'-DZ86_MICROCODE_DIR=\"{out}/src/z86/.build/microcode-rtl\"'",
           '--struct-only-full-case', '-Wno-USEBEFOREDECL', '-Wno-BLKANDNBLK',
           f'--map-only-pins {out}/z86_vc707_open.xdc']
@@ -75,7 +80,9 @@ proj.update({
     'sources': sources,
     'incdirs': [str(out / 'src/pc_rtl'), str(out / 'src/sdhost')],
     'defines': ['SYNTHESIS', 'Z86_HARDWARE', 'Z86_L2', *args.define],
-    'blackboxes': [b for b in ref['blackboxes'] if not b.startswith(('GTXE2', 'IBUFDS_GTE2'))],
+    # legend64's hard cells (the SGMII transceiver among them), and what this board adds: the HDMI
+    # clock's output register, the SD clock's tristate pad and the SD host's own block RAM
+    'blackboxes': sorted(set(ref['blackboxes']) | {'ODDR', 'OBUFT', 'RAMB36E1'}),
     'params': ' '.join(params),
 })
 proj.pop('bram_fom_budget', None)

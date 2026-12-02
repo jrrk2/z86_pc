@@ -7,7 +7,6 @@
 // Runs in 32-bit protected mode from the ROM window (block RAM). Output is on COM1 (115200 8N1).
 #include <stdint.h>
 #include "board.h"
-#include "sd.h"
 
 int sdram_init(void);                 // liblitedram
 int printf(const char *fmt, ...);
@@ -115,13 +114,15 @@ void main(void) {
   // (on the other boards system.sv's boot loader writes it; here the memory was not there yet).
   memcpy((void *)ROM_COPY, (const void *)ROM_WINDOW, 0x40000);
   br_write(BOARD_LED, 0x07);
-  if (sd_start(0)) {                  // the SD card, which INT 13h gives the BIOS as drive 80h (int13.c)
-    static uint8_t blk[512];
-    int e = sd_read(0, 1, blk);
-    if (e) printf("SD card: block 0 cannot be read (%x)\n", e);
-    else printf("SD card: block 0 begins %x %x %x %x and ends %x %x (%s)\n", blk[0], blk[1], blk[2], blk[3], blk[510], blk[511],
-                blk[510] == 0x55 && blk[511] == 0xaa ? "a boot sector or partition table" : "not bootable");
-  }
+  // The disk is the board controller's business (bmc/): the BIOS finds an IDE drive, or none.
+  { uint32_t b = 0;
+    for (int n = 0; n < 3000 && !((b = br_read(BOARD_BMC)) & BMC_READY); n++) busy_wait(1);
+    if (!(b & BMC_READY)) printf("Disk: the board controller does not answer\n");
+    else if (b & BMC_NO_CARD) printf("Disk: no SD card\n");
+    else printf("Disk: SD card, %u blocks (%u MiB), as the first IDE drive%s\n", b & 0x1fffffff, (b & 0x1fffffff) >> 11,
+                b & BMC_IMAGE ? "; LINUX.IMG on it as the second" : ""); }
+  { uint32_t e = br_read(BOARD_ETH);
+    printf("Ethernet (NE2000 at 0x300, IRQ 3): PHY %s, link %s\n", e & 2 ? "ready" : "not ready", e & 1 ? "up" : "down"); }
   printf("Starting the BIOS\n");
   while (!(inb(COM1 + 5) & 0x40)) ;   // let the line drain before the BIOS reprograms the port
   outb(0x92, a20);

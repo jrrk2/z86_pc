@@ -18,6 +18,7 @@ module z86_vc707_soc #(
     parameter logic [31:0] BUILD_ID = 32'h0,
     parameter              ROM_LO_HEX = "rom_lo.hex",   // the ROM window image (scripts/mkrom.py)
     parameter              ROM_HI_HEX = "rom_hi.hex",
+    parameter              BMC_HEX  = "bmc.hex",     // the board controller's program (bmc/)
     parameter bit          SIM      = 1'b0,
     parameter bit          UART_WAIT_MEASURED = 1'b0,
     // 0/1/2: 16/32/64 MiB shown to software. Not 3 (128 MiB): the monitor's data is in the
@@ -76,6 +77,16 @@ module z86_vc707_soc #(
     output logic [3:0]   sd_dat_o,
     input  logic         sd_cmd_i,
     input  logic [3:0]   sd_dat_i,
+
+    // Ethernet: the byte streams of legend_sgmii's MAC, each on its own clock (z86_vc707_ne2000)
+    input  logic         eth_rx_clk, eth_rx_rst,
+    input  logic [7:0]   eth_rx_tdata,
+    input  logic         eth_rx_tvalid, eth_rx_tlast, eth_rx_tuser,
+    input  logic         eth_tx_clk, eth_tx_rst,
+    output logic [7:0]   eth_tx_tdata,
+    output logic         eth_tx_tvalid, eth_tx_tlast,
+    input  logic         eth_tx_tready,
+    input  logic [15:0]  eth_status,
 
     output logic [7:0]   vid_r, vid_g, vid_b,
     output logic         vid_hsync, vid_vsync, vid_de
@@ -136,13 +147,13 @@ module z86_vc707_soc #(
       .joystick_mode(2'd0),
       .joystick_timed(2'd0),
       .fdd_request(),
-      .ide0_request(),
-      .ide1_request(),
-      .mgmt_address(16'd0),
-      .mgmt_read(1'b0),
-      .mgmt_readdata(),
-      .mgmt_write(1'b0),
-      .mgmt_writedata(16'd0),
+      .ide0_request(ide0_request),
+      .ide1_request(ide1_request),
+      .mgmt_address(mgmt_address),
+      .mgmt_read(mgmt_read),
+      .mgmt_readdata(mgmt_readdata),
+      .mgmt_write(mgmt_write),
+      .mgmt_writedata(mgmt_writedata),
 
       .z86_memory_reset_n(!rst),
       .z86_memory_base(40'd0),
@@ -206,9 +217,9 @@ module z86_vc707_soc #(
       .ext_io_read(io_read),
       .ext_io_write(io_write),
       .ext_io_writedata(io_writedata),
-      .ext_io_cs(io_cs),
-      .ext_io_readdata(io_readdata),
-      .ext_irq_3(1'b0),
+      .ext_io_cs(io_cs || ne_cs),
+      .ext_io_readdata(ne_cs ? ne_rd : io_readdata),
+      .ext_irq_3(ne_irq),
       .ext_irq_4(irq_com1),
       .ext_mem_busy(1'b0),
       .ext_mem0_addr(mem0_addr),
@@ -324,21 +335,53 @@ module z86_vc707_soc #(
   logic com1_tx;
   z86_vc707_io #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .BUILD_ID(BUILD_ID), .SIM(SIM),
                  .UART_WAIT_MEASURED(UART_WAIT_MEASURED)) u_io (
-      .clk, .rst, .clk_meas_hz,
+      .clk, .rst, .clk_meas_hz, .eth_status, .bmc_status,
       .io_address, .io_read, .io_write, .io_writedata, .io_cs, .io_readdata, .irq_com1,
       .uart_tx(com1_tx), .uart_rx, .led, .dip, .btn, .ddr_ready,
       .dcsr_req, .dcsr_we, .dcsr_addr, .dcsr_wdata, .dcsr_ack, .dcsr_rdata,
       .fl_addr, .fl_dq_i, .fl_dq_o, .fl_dq_t, .fl_ce_n, .fl_oe_n, .fl_we_n, .fl_adv_n,
-      .sd_req, .sd_we, .sd_addr, .sd_be, .sd_wdata, .sd_ack, .sd_rdata
+      .sd_req(io_sd_req), .sd_we(), .sd_addr(), .sd_be(), .sd_wdata(), .sd_ack(io_sd_req), .sd_rdata(64'h0)
   );
 
-  // ------------------------------------------------------------------ SD card
-  // lowRISC's SD host as legend64 has it on this board, behind the bridge at 0x3000_0000. The
-  // data goes through its 4 KiB buffer: its port into main memory is not used.
+  // ------------------------------------------------------------------ network card
+  // An NE2000 at 0x300, IRQ 3. Its read data is registered in the cycle of the read strobe,
+  // like the other devices'.
+  logic       ne_cs, ne_irq;
+  logic [7:0] ne_q, ne_rd;
+  assign ne_cs = io_address[15:5] == 11'(16'h0300 >> 5);
+  z86_vc707_ne2000 u_ne2000 (
+      .clk, .rst, .sel(ne_cs), .io_read, .io_write, .io_address(io_address[4:0]), .io_writedata,
+      .q(ne_q), .irq(ne_irq),
+      .mac_rx_clk(eth_rx_clk), .mac_rx_rst(eth_rx_rst), .rx_tdata(eth_rx_tdata), .rx_tvalid(eth_rx_tvalid),
+      .rx_tlast(eth_rx_tlast), .rx_tuser(eth_rx_tuser),
+      .mac_tx_clk(eth_tx_clk), .mac_tx_rst(eth_tx_rst), .tx_tdata(eth_tx_tdata), .tx_tvalid(eth_tx_tvalid),
+      .tx_tlast(eth_tx_tlast), .tx_tready(eth_tx_tready)
+  );
+  always_ff @(posedge clk) if (io_read && ne_cs) ne_rd <= ne_q;
+
+  // ------------------------------------------------------------------ disk
+  // The board controller is the host of the PC's IDE controller, as Linux is on the Zynq
+  // boards: it answers the drive's commands over the management bus with the SD card's blocks
+  // (lowRISC's SD host as legend64 has it on this board; data through its 4 KiB buffer, its
+  // port into main memory not used) and sets up the CMOS memory. The board bridge's SD
+  // address range answers at once and reads zero.
+  logic        io_sd_req;
+  logic [15:0] mgmt_address, mgmt_writedata, mgmt_readdata;
+  logic        mgmt_read, mgmt_write;
+  logic [2:0]  ide0_request, ide1_request;
+  logic [31:0] bmc_status;
+  logic [7:0]  bmc_dbg_byte;
+  logic        bmc_dbg_we;
   logic        sd_req, sd_we, sd_ack;
   logic [11:0] sd_addr;
   logic [7:0]  sd_be;
   logic [63:0] sd_wdata, sd_rdata;
+  z86_vc707_bmc #(.CLK_HZ(CLK_HZ), .FW_HEX(BMC_HEX), .SIM(SIM)) u_bmc (
+      .clk, .rst, .mgmt_address, .mgmt_read, .mgmt_write, .mgmt_writedata, .mgmt_readdata,
+      .ide0_request, .ide1_request,
+      .sd_req, .sd_we, .sd_addr, .sd_be, .sd_wdata, .sd_ack, .sd_rdata,
+      .status(bmc_status), .dbg_byte(bmc_dbg_byte), .dbg_we(bmc_dbg_we)
+  );
   sd_periph u_sd (
       .clk, .rst, .req(sd_req), .we(sd_we), .addr(sd_addr), .be(sd_be), .wdata(sd_wdata),
       .ack(sd_ack), .rdata(sd_rdata), .irq(), .to_led(),
@@ -351,7 +394,8 @@ module z86_vc707_soc #(
   // them and a transmitter of its own sends them at the same rate as COM1.
   logic bios_tx;
   z86_vc707_dbgtx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) u_dbgtx (
-      .clk, .rst, .clk_hz(clk_meas_hz), .byte_i(bios_dbg_byte), .we(bios_dbg_we), .tx(bios_tx)
+      .clk, .rst, .clk_hz(clk_meas_hz), .byte_i(bmc_dbg_we ? bmc_dbg_byte : bios_dbg_byte),
+      .we(bios_dbg_we || bmc_dbg_we), .tx(bios_tx)
   );
   assign uart_tx = uart_bios ? bios_tx : com1_tx;
 

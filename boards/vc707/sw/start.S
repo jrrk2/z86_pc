@@ -10,41 +10,6 @@
         .section .text.start, "ax"
         .globl  _start
 _start:
-        jmp     1f
-        .org    4
-/* D000:0004, INT 13h (the option ROM, vgacon.S, puts it there and the BIOS's own in INT 66h):
- * the SD card is drive 80h. Its driver is the monitor's 32-bit C, so a call for that drive
- * goes to protected mode and back, on the monitor's stack, the caller's registers in a frame
- * on the caller's stack that int13_c() reads and writes (int13.c). */
-int13_entry:
-        cmpb    $0x80, %dl
-        je      2f
-        int     $0x66
-        lret    $2
-2:      pushal
-        pushw   %ds
-        pushw   %es
-        pushw   %fs
-        pushw   %gs
-        xorl    %ebx, %ebx
-        movw    %ss, %bx
-        movl    %ebx, %edx
-        shll    $16, %edx
-        movw    %sp, %dx                        /* edx: the caller's SS:SP */
-        shll    $4, %ebx
-        movzwl  %sp, %eax
-        addl    %eax, %ebx                      /* ebx: the frame */
-        inb     $0x92, %al
-        movb    %al, %cl                        /* cl: the A20 gate as it was */
-        orb     $2, %al
-        outb    %al, $0x92
-        cld
-        lgdtl   %cs:(gdt_desc - _start)
-        movl    %cr0, %eax
-        orl     $1, %eax
-        movl    %eax, %cr0
-        ljmpl   $0x08, $i13_pm32
-1:
         cli
         cld
         lgdtl   %cs:(gdt_desc - _start)
@@ -70,55 +35,7 @@ pm32:
         call    main
         ljmp    $0x18, $(pm16 - _start)
 
-i13_pm32:
-        movw    $0x10, %ax
-        movw    %ax, %ds
-        movw    %ax, %es
-        movw    %ax, %ss
-        movw    %ax, %fs
-        movw    %ax, %gs
-        movl    $__stack_top, %esp
-        pushl   %ecx
-        pushl   %edx
-        pushl   %ebx
-        call    int13_c
-        popl    %ebx
-        popl    %edx
-        popl    %ecx
-        movl    %eax, %esi                      /* 1: answered */
-        ljmp    $0x18, $(i13_pm16 - _start)
-
         .code16
-i13_pm16:
-        movw    $0x20, %ax
-        movw    %ax, %ds
-        movw    %ax, %es
-        movw    %ax, %ss
-        movw    %ax, %fs
-        movw    %ax, %gs
-        movl    %cr0, %eax
-        andl    $0xfffffffe, %eax
-        movl    %eax, %cr0
-        ljmp    $0xd000, $(i13_rm - _start)
-i13_rm:
-        movl    %edx, %eax
-        shrl    $16, %eax
-        movw    %ax, %ss
-        movw    %dx, %sp
-        movb    %cl, %al
-        outb    %al, $0x92
-        movw    %si, %cx
-        popw    %gs
-        popw    %fs
-        popw    %es
-        popw    %ds
-        jcxz    3f
-        popal
-        iret
-3:      popal
-        int     $0x66
-        lret    $2
-
 pm16:
         movw    $0x20, %ax                      /* 64 KiB limits back in the segment registers */
         movw    %ax, %ds

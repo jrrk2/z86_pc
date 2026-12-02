@@ -9,7 +9,11 @@ set part xc7vx485tffg1761-2
 set out [pwd]
 
 set f [open $run/sources.f]; set files [split [string trim [read $f]] \n]; close $f
-foreach n {legend_uart16550.sv legend_flash.sv litedram_line_adapter.sv} { lappend files $legend/fpga/rtl/$n }
+foreach n {legend_uart16550.sv legend_flash.sv litedram_line_adapter.sv legend_eth.sv legend_sgmii.sv} { lappend files $legend/fpga/rtl/$n }
+# the SGMII PHY and the MAC under legend_sgmii: synthgui's vc707_ethmin sources, as legend64 takes them
+set ethmin [expr {[info exists ::env(SYNTHGUI_DIR)] ? $::env(SYNTHGUI_DIR) : "$::env(HOME)/synthgui"}]/projects/vc707_ethmin-src
+foreach n {liteeth_sgmii_phy.v eth_mac_1g.sv axis_gmii_rx.sv rgmii_lfsr.sv} { lappend files $ethmin/$n }
+lappend files $legend/fpga/third_party/verilog-ethernet/axis_gmii_tx.sv
 lappend files $legend/build/synthgui/litedram_core_open.v
 foreach n $files {
     if {[file extension $n] eq ".sv"} { read_verilog -sv $n } else { read_verilog -sv $n }
@@ -30,7 +34,8 @@ set div [expr {$period}]
 synth_design -top z86_vc707 -part $part -include_dirs [list $run/src/pc_rtl $run/src/sdhost] -verilog_define $defs \
     -generic SYS_DIV=[format %.3f $div] -generic CLK_HZ=[expr {int(1e9 / $period + 0.5)}] \
     -generic BUILD_ID=32'h[format %08x [expr {[clock seconds] & 0xffff}]] \
-    -generic "ROM_LO_HEX=\"$romdir/rom_lo.hex\"" -generic "ROM_HI_HEX=\"$romdir/rom_hi.hex\""
+    -generic "ROM_LO_HEX=\"$romdir/rom_lo.hex\"" -generic "ROM_HI_HEX=\"$romdir/rom_hi.hex\"" \
+    -generic "BMC_HEX=\"$romdir/bmc.hex\""
 write_checkpoint -force $out/synth.dcp
 report_utilization -file $out/util_synth.rpt
 report_utilization -hierarchical -hierarchical_depth 5 -file $out/util_synth_hier.rpt
@@ -49,7 +54,19 @@ set mem_clks {}
 foreach c [get_clocks -include_generated_clocks sys_clk_p] {
     if {[lsearch -exact $core_clks $c] < 0} {lappend mem_clks $c}
 }
-set_clock_groups -asynchronous -group $mem_clks -group $core_clks
+# Ethernet (legend64's constraints): the reference, and the transceiver's 62.5 MHz output clocks
+# from which the PHY's MMCMs make the 125 MHz GMII clocks; all unrelated to the other two groups
+create_clock -period 8.000 -name sgmii_refclk [get_ports sgmii_refclk_p]
+create_clock -period 16.000 -name eth_txout [get_pins u_eth/i_phy/GTXE2_CHANNEL/TXOUTCLK]
+create_clock -period 16.000 -name eth_rxout [get_pins u_eth/i_phy/GTXE2_CHANNEL/RXOUTCLK]
+set_clock_groups -asynchronous -group $mem_clks -group $core_clks \
+    -group [get_clocks -include_generated_clocks eth_txout] -group [get_clocks -include_generated_clocks eth_rxout] \
+    -group [get_clocks sgmii_refclk]
+# SD card: the registers on its lines in the pads; its clock is a quarter of the system clock or
+# slower and data changes half a card clock from the edge that takes it
+set_property IOB TRUE [get_ports {sdio_clk sdio_cmd sdio_dat[*]}]
+set_false_path -to [get_ports {sdio_clk sdio_cmd sdio_dat[*] eth_rst_n HDMI_SPDIF IIC_MUX_RESET_B}]
+set_false_path -from [get_ports {sdio_cmd sdio_dat[*]}]
 set_false_path -to [get_ports {LED[*] UART_TX bpi_addr[*] bpi_dq[*] bpi_ce_n bpi_oe_n bpi_we_n bpi_adv_n}]
 set_false_path -from [get_ports {GPIO_DIP_SW[*] GPIO_SW[*] UART_RX sys_rst bpi_dq[*]}]
 

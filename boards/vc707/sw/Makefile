@@ -21,7 +21,7 @@ CFLAGS := $(ARCH) -Os -Wall -nostdinc -isystem $(GCCINC) -Iddr/shim \
 DDR_CFLAGS := $(CFLAGS) -Wno-unused -include ddr/csr_access.h -I$(LD_GEN) -I$(LXSW)/include -Iddr/cpu -I$(LXSW) \
           -DCONFIG_CPU_NOP='"nop"' -DCSR_BASE=0x40000000L -DMAIN_RAM_BASE_VA=MAIN_RAM_BASE
 
-OBJS := $(OUT)/start.o $(OUT)/monitor.o $(OUT)/sd.o $(OUT)/int13.o $(OUT)/glue.o $(OUT)/sdram.o $(OUT)/accessors.o
+OBJS := $(OUT)/start.o $(OUT)/monitor.o $(OUT)/glue.o $(OUT)/sdram.o $(OUT)/accessors.o
 
 all: $(OUT)/monitor.bin $(OUT)/vgacon.bin
 
@@ -34,12 +34,6 @@ $(OUT)/start.o: start.S
 	@mkdir -p $(OUT)
 	$(CC) $(ARCH) -DBIOS_ENTRY_SEG=$(BIOS_ENTRY_SEG) -DBIOS_ENTRY_OFF=$(BIOS_ENTRY_OFF) -c $< -o $@
 $(OUT)/monitor.o: monitor.c board.h
-	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -c $< -o $@
-$(OUT)/sd.o: sd.c sd.h board.h
-	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -c $< -o $@
-$(OUT)/int13.o: int13.c sd.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/glue.o: ddr/glue.c board.h

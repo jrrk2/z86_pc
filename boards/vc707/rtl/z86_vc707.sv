@@ -58,7 +58,8 @@ module z86_vc707 #(
     parameter int unsigned CLK_HZ   = 25_000_000,
     parameter logic [31:0] BUILD_ID = 32'h0,
     parameter              ROM_LO_HEX = "rom_lo.hex",
-    parameter              ROM_HI_HEX = "rom_hi.hex"
+    parameter              ROM_HI_HEX = "rom_hi.hex",
+    parameter              BMC_HEX    = "bmc.hex"
 ) (
     input  wire        sys_clk_p,
     input  wire        sys_clk_n,
@@ -105,6 +106,15 @@ module z86_vc707 #(
     output wire        IIC_MUX_RESET_B,
 
     // SD card slot (through the board's level shifter)
+    // SGMII to the Marvell PHY (legend64's legend_sgmii), for the NE2000
+    input  wire        sgmii_rxp,
+    input  wire        sgmii_rxn,
+    output wire        sgmii_txp,
+    output wire        sgmii_txn,
+    input  wire        sgmii_refclk_p,
+    input  wire        sgmii_refclk_n,
+    output wire        eth_rst_n,
+
     output wire        sdio_clk,
     inout  wire        sdio_cmd,
     inout  wire [3:0]  sdio_dat
@@ -185,7 +195,7 @@ module z86_vc707 #(
   wire        bios_loaded, first_instruction, post_write, ddr_ready;
   wire [15:0] fl_dq_i, fl_dq_o;
   wire        fl_dq_t;
-  z86_vc707_soc #(.CLK_HZ(CLK_HZ), .BUILD_ID(BUILD_ID), .ROM_LO_HEX(ROM_LO_HEX), .ROM_HI_HEX(ROM_HI_HEX),
+  z86_vc707_soc #(.CLK_HZ(CLK_HZ), .BUILD_ID(BUILD_ID), .ROM_LO_HEX(ROM_LO_HEX), .ROM_HI_HEX(ROM_HI_HEX), .BMC_HEX(BMC_HEX),
                   .UART_WAIT_MEASURED(1'b1)) u_soc (
       .clk(clk_sys), .rst(rst_sys), .clk_meas_hz,
       .mem_req, .mem_we, .mem_addr, .mem_wdata, .mem_ack, .mem_rdata,
@@ -197,7 +207,27 @@ module z86_vc707 #(
       .boot_stage, .bios_loaded, .first_instruction, .post_code, .post_write,
       .cpu_cs(), .cpu_eip(), .bios_dbg_byte(), .bios_dbg_we(),
       .vid_r, .vid_g, .vid_b, .vid_hsync, .vid_vsync, .vid_de,
-      .sd_clk_o, .sd_clk_oe, .sd_cmd_o, .sd_cmd_oe, .sd_cmd_i, .sd_dat_o, .sd_dat_oe, .sd_dat_i
+      .sd_clk_o, .sd_clk_oe, .sd_cmd_o, .sd_cmd_oe, .sd_cmd_i, .sd_dat_o, .sd_dat_oe, .sd_dat_i,
+      .eth_rx_clk, .eth_rx_rst, .eth_rx_tdata, .eth_rx_tvalid, .eth_rx_tlast, .eth_rx_tuser,
+      .eth_tx_clk, .eth_tx_rst, .eth_tx_tdata, .eth_tx_tvalid, .eth_tx_tlast, .eth_tx_tready, .eth_status
+  );
+
+  // ------------------------------------------------------------------ Ethernet
+  // LiteEth's SGMII PHY and the byte-stream MAC, as legend64 has them
+  wire       eth_rx_clk, eth_rx_rst, eth_tx_clk, eth_tx_rst;
+  wire [7:0] eth_rx_tdata, eth_tx_tdata;
+  wire       eth_rx_tvalid, eth_rx_tlast, eth_rx_tuser, eth_tx_tvalid, eth_tx_tlast, eth_tx_tready;
+  wire [15:0] eth_status;
+  legend_sgmii u_eth (
+      .clk_int(clk_sys), .rst_int(rst_sys),
+      .sgmii_rxp, .sgmii_rxn, .sgmii_txp, .sgmii_txn, .sgmii_refclk_p, .sgmii_refclk_n,
+      .phy_reset_n(eth_rst_n),
+      .tx_clk(eth_tx_clk), .tx_rst(eth_tx_rst),
+      .tx_axis_tdata(eth_tx_tdata), .tx_axis_tvalid(eth_tx_tvalid), .tx_axis_tlast(eth_tx_tlast),
+      .tx_axis_tready(eth_tx_tready), .tx_frames_out(),
+      .rx_clk(eth_rx_clk), .rx_rst(eth_rx_rst),
+      .rx_axis_tdata(eth_rx_tdata), .rx_axis_tvalid(eth_rx_tvalid), .rx_axis_tlast(eth_rx_tlast),
+      .rx_axis_tuser(eth_rx_tuser), .pcspma_status(eth_status)
   );
 
   // ------------------------------------------------------------------ SD card pads
@@ -241,7 +271,10 @@ module z86_vc707 #(
   always @(posedge clk_sys)
     if (rst_sys) post_seen <= 1'b0;
     else if (post_write) post_seen <= 1'b1;
-  wire [5:0] led_low = GPIO_DIP_SW[5] ? soc_led[5:0]
+  // DIP switch 4: the Ethernet PHY: link up, PHY ready, a frame seen in, one sent, and two bits
+  // of the count of frames sent
+  wire [5:0] led_low = GPIO_DIP_SW[4] ? {eth_status[0], eth_status[1], eth_status[6], eth_status[7], eth_status[13:12]}
+                     : GPIO_DIP_SW[5] ? soc_led[5:0]
                      : GPIO_DIP_SW[6] ? {bios_loaded, first_instruction, post_seen, boot_stage}
                      : post_code[5:0];
   assign LED = {hb[24], ddr_ready, led_low};
