@@ -10,6 +10,13 @@
   Derived from [opl3_fpga](https://github.com/gtaylormb/opl3_fpga) by Greg Taylor (**LGPL-3.0-or-later**).
 - **ZynqMP FPGA platform, DisplayPort scanout/audio, UIO driver, and Linux host tools (`boards/`, `linux/`):**
   Derived from [z486_XL](https://github.com/nand2mario/z486_XL) (by nand2mario).
+- **VC707 board (`boards/vc707/`):**
+  The board top follows `legend64_vc707.sv` of [legend64](https://github.com/jrrk2) (by Jonathan Kimmitt, **Apache-2.0**) and
+  includes its `legend_freq` module; `sw/ddr/glue.c` is after legend64's file of that name. The build reads, and does not
+  include, legend64's LiteDRAM core, line adapter, 16550 UART and flash bus, and LiteX's `liblitedram` (**BSD-2-Clause**)
+  from legend64's LiteX checkout. The SD host (`sd_periph` and what is under it) is likewise read, not included, from
+  [lowrisc-chip](https://github.com/lowRISC/lowrisc-chip) as legend64 has it on this board (Solderpad Hardware License 0.51);
+  `sw/sd.c` follows that checkout's monitor driver for it (`fpga/board/vc707/sw/lowrisc_sd.h`).
 - **Lockstep `--cosim` harness (`sim/cosim/`):**
   Uses the [86Box](https://github.com/86Box/86Box) x86 CPU core (**GPL-2.0-or-later**, fetched on demand by `make cosim` from `nand2mario/86Box` branch `z486-cosim`) with C harness glue derived from [z486_MiSTer](https://github.com/nand2mario/z486_MiSTer).
 - **BIOS and VGA BIOS (`firmware/boot0.rom`, `firmware/boot1.rom`):**

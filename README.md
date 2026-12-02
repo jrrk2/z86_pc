@@ -53,6 +53,15 @@ Both boards share the unified platform RTL (`boards/kv260/rtl/`) and build scrip
 | **ZCU104** | `XCZU7EV` | `Z86_PROFILE_FULL` (3-wide OOO, `16K/16K/512K`) | `183.6k` LUTs (`79.7%`), **`108.1 MHz`** | `make -C boards/zcu104 bitstream package` | [`boards/zcu104/README.md`](boards/zcu104/README.md) |
 | **Kria KV260** | `XCK26` | `Z86_PROFILE_LITE` (1-dec/2-issue OOO, `8K/8K/256K`) | `94.5k` LUTs (`80.7%`), **`111.8 MHz`** | `make -C boards/kv260 bitstream package` | [`boards/kv260/README.md`](boards/kv260/README.md) |
 
+### Xilinx VC707
+
+[`boards/vc707/`](boards/vc707/README.md) puts the PC on a VC707 (`XC7VX485T`) with no host processor: the BIOS and a
+boot monitor are in block RAM, the monitor brings up the DDR3 (LiteDRAM), the VGA is on the HDMI connector, the board's
+USB UART is COM1, console and keyboard, and the SD card is the hard disk (INT 13h). Built with Vivado from RTL it boots
+FreeDOS from the card. It was begun as a place-and-route benchmark for the open
+[synthgui](https://github.com/jrrk2/synthgui) flow (Verilator synthesis mapper, nextpnr, prjxray), which does not yet
+give a working design of it.
+
 ### Universal Host Linux SD Card & `z86-run` (`linux/`)
 
 Prebuilt universal microSD images (`z86-pc-v0.1-sdcard.img.xz`, `42 MiB` compressed / `321 MiB` raw, containing the routed `v0.1` bitstreams for both ZCU104 and Kria KV260, SHA-256 `ef2ca0f37d544733f0b28ac7a3ace38a6193f8bcacdd0ba625d77a27a37bfe31`) are published on the [GitHub Releases](https://github.com/nand2mario/z86_pc/releases) page:

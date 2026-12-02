@@ -1,0 +1,391 @@
+From fb3df48d11b353000562286114b0be7e0133bc2d Mon Sep 17 00:00:00 2001
+From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
+Date: Wed, 2 Dec 2026 08:47:00 +0000
+Subject: [PATCH 2/4] struct: slices replaced by a wider one are gone for good;
+ $countones of a signal
+
+Three faults that made the z86 CPU's netlist wrong without a diagnostic
+(the first two lost fields of packed structs, where V3 hands adjacent
+field writes over as one slice):
+
+- A slice write that overlaps earlier slices cut differently puts one
+  merged slice in their place in `next`, but their keys stayed in `order`.
+  A later merge of branches took each for a key neither arm had written
+  and wrote it back beside the merged slice, which lost the fields the
+  merged slice had and the old ones had not (z86 ild.sv: result_q's
+  block_mask, marks under an if that holds another if).
+- A slice from before an if that both arms replaced (one by a wider
+  slice, the other by folding to the whole variable) stayed in the
+  environment after the merge, over what the arms had put there
+  (z86 execute_address.sv: next_payload.canceled).
+- $countones of a non-constant was "replaced by its operand" with only a
+  comment in the netlist; it is now the bits added in a balanced tree.
+
+t_synth_map_slices maps the three and runs the netlist against the
+statements.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/V3EmitStruct.cpp                   |  60 +++++++++++-
+ test_regress/t/t_synth_map_slices.py   |  25 +++++
+ test_regress/t/t_synth_map_slices.v    |  97 +++++++++++++++++++
+ test_regress/t/t_synth_map_slices_tb.v | 126 +++++++++++++++++++++++++
+ 4 files changed, 307 insertions(+), 1 deletion(-)
+ create mode 100644 test_regress/t/t_synth_map_slices.py
+ create mode 100644 test_regress/t/t_synth_map_slices.v
+ create mode 100644 test_regress/t/t_synth_map_slices_tb.v
+
+diff --git a/src/V3EmitStruct.cpp b/src/V3EmitStruct.cpp
+index 193d842..b04cf24 100644
+--- a/src/V3EmitStruct.cpp
++++ b/src/V3EmitStruct.cpp
+@@ -3561,7 +3561,17 @@ private:
+                     // may drive the rest of it (pv[p] = '0; pv[p][b] = 1; in one block per p)
+                     SLVal merged = mergeSliceInto(env.next, base, lo, w, rhs);
+                     if (inCur) mergeSliceInto(env.cur, base, lo, w, rhs);
+-                    env.setNext(merged.key, env.next.at(merged.key));
++                    // the slices the merged one took the place of are gone from `next`: out of
++                    // `order` with them, or a later merge of branches takes each for a key one
++                    // arm left alone and writes it back beside the slice that covers it
++                    env.order.erase(std::remove_if(env.order.begin(), env.order.end(),
++                                                   [&](const std::string& k) {
++                                                       return !env.next.count(k);
++                                                   }),
++                                    env.order.end());
++                    if (std::find(env.order.begin(), env.order.end(), merged.key)
++                        == env.order.end())
++                        env.order.push_back(merged.key);
+                     return;
+                 }
+             }
+@@ -3978,6 +3988,36 @@ private:
+                 if (cur) eraseSlices(env.cur, base);
+             }
+         }
++        // A slice both arms no longer hold was taken over in each of them, by a write of the
++        // whole variable or by a wider slice: it is not env's any more either.  Left in, it
++        // would sit beside (and, laid out by position, over) what the arms put in its place.
++        {
++            std::string base;
++            int lo, w;
++            bool any = false;
++            for (auto it = env.next.begin(); it != env.next.end();) {
++                if (splitSliceKey(it->first, base, lo, w) && !thenEnv.next.count(it->first)
++                    && !elseEnv.next.count(it->first)) {
++                    it = env.next.erase(it);
++                    any = true;
++                } else {
++                    ++it;
++                }
++            }
++            if (any)
++                env.order.erase(std::remove_if(env.order.begin(), env.order.end(),
++                                               [&](const std::string& k) {
++                                                   return !env.next.count(k);
++                                               }),
++                                env.order.end());
++            for (auto it = env.cur.begin(); it != env.cur.end();) {
++                if (splitSliceKey(it->first, base, lo, w) && !thenEnv.cur.count(it->first)
++                    && !elseEnv.cur.count(it->first))
++                    it = env.cur.erase(it);
++                else
++                    ++it;
++            }
++        }
+         // next: keys driven by either branch
+         std::vector<std::string> keys;
+         for (const std::string& k : thenEnv.order) keys.push_back(k);
+@@ -5280,6 +5320,24 @@ private:
+         if (VN_IS(up, CountOnes)) {
+             if (a.hasVal)
+                 return constExpr(static_cast<uint64_t>(std::bitset<64>(a.val).count()), width);
++            // the number of ones: the bits added up in a balanced tree, each level one bit wider
++            const SExpr src = materialize(a);
++            if (src.width == 1) return resize(src, width, false);
++            std::vector<SExpr> terms;
++            for (int i = 0; i < src.width; ++i) terms.push_back(sliceOf(src, i, 1));
++            int w = 1;
++            while (terms.size() > 1) {
++                std::vector<SExpr> sums;
++                for (size_t i = 0; i + 1 < terms.size(); i += 2) {
++                    sums.push_back(genBinary("adder", materialize(resize(terms[i], w + 1, false)),
++                                             materialize(resize(terms[i + 1], w + 1, false)),
++                                             w + 1, w + 1));
++                }
++                if (terms.size() & 1) sums.push_back(resize(terms.back(), w + 1, false));
++                terms.swap(sums);
++                ++w;
++            }
++            return resize(terms[0], width, false);
+         }
+         if (VN_IS(up, IsUnknown)) return constExpr(0, 1);  // no X in hardware
+         warnNode(up, "unsupported unary operator replaced by operand");
+diff --git a/test_regress/t/t_synth_map_slices.py b/test_regress/t/t_synth_map_slices.py
+new file mode 100644
+index 0000000..9bc229c
+--- /dev/null
++++ b/test_regress/t/t_synth_map_slices.py
+@@ -0,0 +1,25 @@
++#!/usr/bin/env python3
++# DESCRIPTION: Verilator: Verilog Test driver/expect definition
++#
++# SPDX-FileCopyrightText: 2026 Jonathan Kimmitt
++# SPDX-License-Identifier: LGPL-3.0-only OR Artistic-2.0
++
++import vltest_bootstrap
++
++test.scenarios('vlt')
++
++mapped = test.obj_dir + '/mapped.v'
++test.compile(verilator_flags2=[
++    '--map-only-output', test.obj_dir + '/mapped.json', '--map-only-verilog', mapped,
++    '--map-only-partition-min', '1', '--map-only-no-iobuf', '--struct-only-report'
++],
++             verilator_make_gmake=False,
++             make_top_shell=False,
++             make_main=False)
++
++test.compile(top_filename='t/t_synth_map_slices_tb.v',
++             verilator_flags2=['--binary', '--top-module', 'tb', mapped])
++
++test.execute()
++
++test.passes()
+diff --git a/test_regress/t/t_synth_map_slices.v b/test_regress/t/t_synth_map_slices.v
+new file mode 100644
+index 0000000..385625c
+--- /dev/null
++++ b/test_regress/t/t_synth_map_slices.v
+@@ -0,0 +1,97 @@
++// DESCRIPTION: Verilator: Verilog Test module
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Jonathan Kimmitt
++// SPDX-License-Identifier: CC0-1.0
++
++// Fields of a packed struct written through if statements, where the writes of adjacent
++// fields reach the mapper as one slice that overlaps the slices written before, and
++// $countones of a signal
++
++typedef struct packed {
++  logic valid;
++  logic x;
++  logic a;
++  logic [15:0] m;
++  logic [31:0] k;
++  logic [5:0] n;
++} reg_t;
++
++typedef struct packed {
++  logic [7:0] data;
++  logic device;
++  logic canceled;
++  logic counted;
++  logic [3:0] fault;
++} pay_t;
++
++module t (
++    input logic clk,
++    input logic rst,
++    input logic en,
++    input logic v,
++    input logic c,
++    input logic [15:0] m,
++    input logic [31:0] k,
++    input logic [5:0] n,
++    output reg_t q,
++    output logic z,
++    input logic [7:0] d,
++    input logic dev,
++    input logic [4:0] s,
++    output pay_t p,
++    output logic [2:0] ones,
++    output logic [3:0] ones4
++);
++  // Fields with a default, then more of them under an if that holds another if: the slice
++  // that takes the place of the defaults' slices leaves nothing of them behind for the merge
++  // of the inner if to write back
++  reg_t q_q;
++  always_ff @(posedge clk) begin
++    if (rst) begin
++      q_q.valid <= 1'b0;
++      q_q.a <= 1'b0;
++      q_q.n <= 6'd0;
++      z <= 1'b0;
++    end
++    else begin
++      q_q.valid <= 1'b0;
++      q_q.a <= 1'b0;
++      q_q.n <= 6'd0;
++      if (en) begin
++        q_q.valid <= v;
++        q_q.x <= !v;
++        q_q.a <= |m;
++        q_q.m <= m;
++        q_q.k <= k;
++        q_q.n <= n;
++        if (c) z <= !z;
++      end
++    end
++  end
++  assign q = q_q;
++
++  // A field written before an if; one arm writes it together with its neighbour, the other
++  // ends as the whole variable (its own arms cut it differently): the field's slice from
++  // before the if is not the variable's any more
++  always_comb begin
++    p = '0;
++    p.data = d;
++    p.device = dev;
++    if (s[0]) begin
++      p.canceled = 1'b1;
++      p.device = 1'b0;
++    end
++    else begin
++      if (s[1]) p.device = s[2];
++      else begin
++        p.canceled = s[3];
++        p.device = s[4];
++      end
++    end
++    p.fault = d[3:0] + 4'd1;
++  end
++
++  always_comb ones = 3'($countones(n));
++  assign ones4 = 4'($countones({v, c, en, n, dev}));
++endmodule
+diff --git a/test_regress/t/t_synth_map_slices_tb.v b/test_regress/t/t_synth_map_slices_tb.v
+new file mode 100644
+index 0000000..ebcc162
+--- /dev/null
++++ b/test_regress/t/t_synth_map_slices_tb.v
+@@ -0,0 +1,126 @@
++// DESCRIPTION: Verilator: Verilog Test module
++//
++// This file ONLY is placed under the Creative Commons Public Domain.
++// SPDX-FileCopyrightText: 2026 Jonathan Kimmitt
++// SPDX-License-Identifier: CC0-1.0
++
++// The mapped netlist of t_synth_map_slices.v against the same statements here, with models
++// of the cells it is made of
++
++module LUT1 #(parameter [1:0] INIT = 0) (input I0, output O);
++  assign O = INIT[I0];
++endmodule
++module LUT2 #(parameter [3:0] INIT = 0) (input I0, input I1, output O);
++  assign O = INIT[{I1, I0}];
++endmodule
++module LUT3 #(parameter [7:0] INIT = 0) (input I0, input I1, input I2, output O);
++  assign O = INIT[{I2, I1, I0}];
++endmodule
++module LUT4 #(parameter [15:0] INIT = 0) (input I0, input I1, input I2, input I3, output O);
++  assign O = INIT[{I3, I2, I1, I0}];
++endmodule
++module LUT5 #(parameter [31:0] INIT = 0) (input I0, input I1, input I2, input I3, input I4, output O);
++  assign O = INIT[{I4, I3, I2, I1, I0}];
++endmodule
++module LUT6 #(parameter [63:0] INIT = 0)
++  (input I0, input I1, input I2, input I3, input I4, input I5, output O);
++  assign O = INIT[{I5, I4, I3, I2, I1, I0}];
++endmodule
++module MUXF7(input I0, input I1, input S, output O);
++  assign O = S ? I1 : I0;
++endmodule
++module MUXF8(input I0, input I1, input S, output O);
++  assign O = S ? I1 : I0;
++endmodule
++module FDRE #(parameter [0:0] INIT = 0) (input C, input CE, input D, input R, output reg Q = INIT);
++  always @(posedge C) if (R) Q <= 0; else if (CE) Q <= D;
++endmodule
++module CARRY4(input CI, input CYINIT, input [3:0] DI, input [3:0] S, output reg [3:0] CO,
++              output reg [3:0] O);
++  always_comb begin
++    reg carry;
++    carry = CI | CYINIT;
++    for (int i = 0; i < 4; ++i) begin
++      O[i] = S[i] ^ carry;
++      CO[i] = S[i] ? carry : DI[i];
++      carry = CO[i];
++    end
++  end
++endmodule
++module tb;
++  logic clk = 0, rst = 1, en = 0, v = 0, c = 0, dev = 0;
++  logic [15:0] m = 0;
++  logic [31:0] k = 0;
++  logic [5:0] n = 0;
++  logic [7:0] d = 0;
++  logic [4:0] s = 0;
++  wire [56:0] q;
++  wire z;
++  wire [14:0] p;
++  wire [2:0] ones;
++  wire [3:0] ones4;
++  t dut (.*);
++
++  // {valid, x, a, m, k, n}
++  logic [56:0] q_x = 0;
++  logic z_x = 0;
++  always_ff @(posedge clk) begin
++    if (rst) begin
++      q_x[56] <= 1'b0;
++      q_x[54] <= 1'b0;
++      q_x[5:0] <= 6'd0;
++      z_x <= 1'b0;
++    end
++    else begin
++      q_x[56] <= 1'b0;
++      q_x[54] <= 1'b0;
++      q_x[5:0] <= 6'd0;
++      if (en) begin
++        q_x <= {v, !v, |m, m, k, n};
++        if (c) z_x <= !z_x;
++      end
++    end
++  end
++  // {data, device, canceled, counted, fault}
++  logic [14:0] p_x;
++  always_comb begin
++    p_x = {d, dev, 1'b0, 1'b0, 4'd0};
++    if (s[0]) p_x[6:5] = 2'b01;
++    else if (s[1]) p_x[6] = s[2];
++    else p_x[6:5] = {s[4], s[3]};
++    p_x[3:0] = d[3:0] + 4'd1;
++  end
++
++  int unsigned seed = 1;
++  initial begin
++    for (int i = 0; i < 4000; ++i) begin
++      rst = i < 2 || ($urandom(seed) % 64) == 0;
++      en = $urandom() % 4 != 0;
++      v = $urandom() % 2 != 0;
++      c = $urandom() % 2 != 0;
++      dev = $urandom() % 2 != 0;
++      m = 16'($urandom());
++      k = $urandom();
++      n = 6'($urandom());
++      d = 8'($urandom());
++      s = 5'($urandom());
++      #1;
++      if (p !== p_x || ones !== 3'($countones(n)) || ones4 !== 4'($countones({v, c, en, n, dev}))) begin
++        $write("%%Error: d=%h dev=%b s=%b n=%b gives p=%h (%h) ones=%0d ones4=%0d\n", d, dev, s, n,
++               p, p_x, ones, ones4);
++        $stop;
++      end
++      clk = 1;
++      #1;
++      // the register of the first two cycles' reset holds what the cells powered up with
++      if (i >= 2 && (q[56] !== q_x[56] || q[54] !== q_x[54] || q[5:0] !== q_x[5:0] || z !== z_x
++                     || (i > 60 && q !== q_x))) begin
++        $write("%%Error: cycle %0d q=%h (%h) z=%b (%b)\n", i, q, q_x, z, z_x);
++        $stop;
++      end
++      clk = 0;
++    end
++    $write("*-* All Finished *-*\n");
++    $finish;
++  end
++endmodule
+-- 
+2.53.0
+

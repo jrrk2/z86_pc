@@ -442,6 +442,8 @@ system #(
     .z86_m_axi_rlast(z86_m_axi_rlast),
     .z86_m_axi_rvalid(z86_m_axi_rvalid),
     .z86_m_axi_rready(z86_m_axi_rready),
+    .ext_io_address(), .ext_io_read(), .ext_io_write(), .ext_io_writedata(),
+    .ext_io_cs(1'b0), .ext_io_readdata(8'hFF), .ext_irq_3(1'b0), .ext_irq_4(1'b0),
     .ext_mem_busy(1'b0),
     .ext_mem0_addr(mem0_addr),
     .ext_mem0_din(mem0_din),

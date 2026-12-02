@@ -1,0 +1,138 @@
+From 4942a32398a417d9a6f6e4d443806d807f74882d Mon Sep 17 00:00:00 2001
+From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
+Date: Wed, 2 Dec 2026 11:26:44 +0000
+Subject: [PATCH 4/4] struct: a nonblocking write to a bit chosen by a variable
+ keeps what earlier ones left
+
+`q[head] <= 0; q[tail] <= 1;` in one clocked block: each write is a mux per
+bit of the register, selected by the index, and the value a bit kept when
+the index was elsewhere was read from the register itself, so the second
+write put back what the first had changed.  It is now what the earlier
+nonblocking writes of the block left the bit, as it already was for
+blocking writes.  (z86 full_decoder.sv: the live bits of the decode
+context FIFO, a pop and a push in the same clock.)
+
+t_synth_map_slices has the case.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01K8G5YJKSop67AA1dW8CWeS
+---
+ src/V3EmitStruct.cpp                   |  5 ++++-
+ test_regress/t/t_synth_map_slices.v    | 19 +++++++++++++++++--
+ test_regress/t/t_synth_map_slices_tb.v | 19 +++++++++++++++++++
+ 3 files changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/src/V3EmitStruct.cpp b/src/V3EmitStruct.cpp
+index 1061081..257d2d7 100644
+--- a/src/V3EmitStruct.cpp
++++ b/src/V3EmitStruct.cpp
+@@ -3330,7 +3330,10 @@ private:
+                     // statement may be what assigns it (mk[g] = '0; mk[g][i] = v; for each g)
+                     const int lo = p - k * piece;
+                     if (lo < 0 || lo < lv.slotMin || lo > lv.slotMax || lo % lv.slotStep) continue;
+-                    if (!reached) next = materialize(readKey(e.key, env, true));
++                    // what the piece keeps when the index is elsewhere: for a nonblocking
++                    // write, what earlier nonblocking writes of this clock left it
++                    // (q[head] <= 0; q[tail] <= 1;), not the register
++                    if (!reached) next = materialize(readKey(e.key, env, blocking || !m_seq));
+                     reached = true;
+                     const auto hit = hits.emplace(lo, SExpr{});
+                     if (hit.second) hit.first->second = eqConst(idx, static_cast<uint64_t>(lo));
+diff --git a/test_regress/t/t_synth_map_slices.v b/test_regress/t/t_synth_map_slices.v
+index 385625c..2dc44a5 100644
+--- a/test_regress/t/t_synth_map_slices.v
++++ b/test_regress/t/t_synth_map_slices.v
+@@ -6,7 +6,7 @@
+ 
+ // Fields of a packed struct written through if statements, where the writes of adjacent
+ // fields reach the mapper as one slice that overlaps the slices written before, and
+-// $countones of a signal
++// $countones of a signal, and bits of a register chosen by variables written twice in a clock
+ 
+ typedef struct packed {
+   logic valid;
+@@ -41,7 +41,12 @@ module t (
+     input logic [4:0] s,
+     output pay_t p,
+     output logic [2:0] ones,
+-    output logic [3:0] ones4
++    output logic [3:0] ones4,
++    input logic pop,
++    input logic push,
++    input logic [1:0] head,
++    input logic [1:0] tail,
++    output logic [3:0] live
+ );
+   // Fields with a default, then more of them under an if that holds another if: the slice
+   // that takes the place of the defaults' slices leaves nothing of them behind for the merge
+@@ -92,6 +97,16 @@ module t (
+     p.fault = d[3:0] + 4'd1;
+   end
+ 
++  // Two nonblocking writes to bits chosen by variables: the second keeps what the first left
++  // of the bits it does not write, not what the register held
++  always_ff @(posedge clk) begin
++    if (rst) live <= '0;
++    else begin
++      if (pop) live[head] <= 1'b0;
++      if (push) live[tail] <= 1'b1;
++    end
++  end
++
+   always_comb ones = 3'($countones(n));
+   assign ones4 = 4'($countones({v, c, en, n, dev}));
+ endmodule
+diff --git a/test_regress/t/t_synth_map_slices_tb.v b/test_regress/t/t_synth_map_slices_tb.v
+index ebcc162..fb57691 100644
+--- a/test_regress/t/t_synth_map_slices_tb.v
++++ b/test_regress/t/t_synth_map_slices_tb.v
+@@ -54,6 +54,10 @@ module tb;
+   logic [5:0] n = 0;
+   logic [7:0] d = 0;
+   logic [4:0] s = 0;
++  logic pop = 0, push = 0;
++  logic [1:0] head = 0, tail = 0;
++  wire [3:0] live;
++  logic [3:0] live_x = 0;
+   wire [56:0] q;
+   wire z;
+   wire [14:0] p;
+@@ -81,6 +85,13 @@ module tb;
+       end
+     end
+   end
++  always_ff @(posedge clk) begin
++    if (rst) live_x <= '0;
++    else begin
++      if (pop) live_x[head] <= 1'b0;
++      if (push) live_x[tail] <= 1'b1;
++    end
++  end
+   // {data, device, canceled, counted, fault}
+   logic [14:0] p_x;
+   always_comb begin
+@@ -104,6 +115,10 @@ module tb;
+       n = 6'($urandom());
+       d = 8'($urandom());
+       s = 5'($urandom());
++      pop = $urandom() % 2 != 0;
++      push = $urandom() % 2 != 0;
++      head = 2'($urandom());
++      tail = 2'($urandom());
+       #1;
+       if (p !== p_x || ones !== 3'($countones(n)) || ones4 !== 4'($countones({v, c, en, n, dev}))) begin
+         $write("%%Error: d=%h dev=%b s=%b n=%b gives p=%h (%h) ones=%0d ones4=%0d\n", d, dev, s, n,
+@@ -113,6 +128,10 @@ module tb;
+       clk = 1;
+       #1;
+       // the register of the first two cycles' reset holds what the cells powered up with
++      if (i >= 2 && live !== live_x) begin
++        $write("%%Error: cycle %0d live=%b (%b)\n", i, live, live_x);
++        $stop;
++      end
+       if (i >= 2 && (q[56] !== q_x[56] || q[54] !== q_x[54] || q[5:0] !== q_x[5:0] || z !== z_x
+                      || (i > 60 && q !== q_x))) begin
+         $write("%%Error: cycle %0d q=%h (%h) z=%b (%b)\n", i, q, q_x, z, z_x);
+-- 
+2.53.0
+

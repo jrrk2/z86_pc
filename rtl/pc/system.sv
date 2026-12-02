@@ -107,6 +107,20 @@ module system (
     output        ext_mem1_valid,
     output        ext_mem1_write,
 
+    // Board I/O expansion: the byte-sequential peripheral bus, for ports the PC
+    // itself does not decode (a board's COM1 UART, bridge registers). The board
+    // asserts ext_io_cs combinationally for the addresses it owns and registers
+    // ext_io_readdata on the cycle ext_io_read is high, like the on-board devices.
+    // ext_irq_3/4 are the COM2/COM1 interrupt lines. Tie all inputs low if unused.
+    output [15:0] ext_io_address,
+    output        ext_io_read,
+    output        ext_io_write,
+    output  [7:0] ext_io_writedata,
+    input         ext_io_cs,
+    input   [7:0] ext_io_readdata,
+    input         ext_irq_3,
+    input         ext_irq_4,
+
     // Shared HPS DDR window. Main_MiSTer stages ROMs at SHMEM 0x300C0000.
     input         ddram_busy,
     output  [7:0] ddram_burstcnt,
@@ -903,6 +917,7 @@ wire [7:0] iobus_readdata8 =
 	( joy_cs                                 ) ? joystick_readdata :
 	( vga_b_cs|vga_c_cs|vga_d_cs             ) ? vga_io_readdata   :
 	( debug_port_cs                          ) ? 8'hE9             :
+	( ext_io_cs                              ) ? ext_io_readdata   :
 	                                             8'hFF;
 
 // ============================================================================
@@ -1702,6 +1717,14 @@ uart_tx_V2 mpu_uart_tx_i
 
 defparam mpu_uart_tx_i.clk_freq  = SYS_FREQ;
 defparam mpu_uart_tx_i.uart_freq = 31250;
+
+// Board I/O expansion bus and the COM port interrupt lines.
+assign ext_io_address   = iobus_address;
+assign ext_io_read      = iobus_read;
+assign ext_io_write     = iobus_write;
+assign ext_io_writedata = iobus_writedata_byte;
+assign irq_3            = ext_irq_3;
+assign irq_4            = ext_irq_4;
 
 // Export BIOS debug port (0x402) writes to the platform debug byte stream.
 wire bios_dbg_write = iobus_write && debug_port_cs;
