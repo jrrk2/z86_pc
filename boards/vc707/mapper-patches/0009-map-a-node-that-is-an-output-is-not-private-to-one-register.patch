@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
+Date: Thu, 3 Dec 2026 20:00:00 +0000
+Subject: [PATCH 9/9] map: a node that is itself an output is not one register's to complement
+
+Storing a register inverted complements its D cone.  Where D was a buffer of a node no
+other LUT reads, that node was complemented in place.  But abc names a node by an output
+it drives: a node named po<k> is output k, read by whatever pin that output feeds though
+by no LUT.  With two registers capturing the same inverted value,
+
+    po14379 = ~v          D of the first register
+    po14456 = po14379     D of the second (a buffer)
+
+storing the second inverted turned po14379 into a buffer of v, and the first register
+then captured v where it should capture ~v, with nothing in the netlist to show it.
+z86_pc lost its microsequencer's branch result this way (ms.micro_resume_data against
+ms.loop_result.data) and never left the reset vector.  Which registers are hit depends
+on the shape abc gives the logic, so any change of options moved it.
+
+---
+diff --git a/src/V3EmitMap.cpp b/src/V3EmitMap.cpp
+index 58bc307..c95c9cc 100644
+--- a/src/V3EmitMap.cpp
++++ b/src/V3EmitMap.cpp
+@@ -4255,14 +4255,20 @@ private:
+                     const bool dUnary = isBuf(D) || isInv(D);
+                     const std::string src = dUnary ? D.ins[0] : std::string();
+                     if (src == pi) continue;
+                     Lut* privp = nullptr;  // src LUT read only by D
+                     if (isBuf(D)) {
+                         const auto sit = luts.find(src);
++                        // A node named po<k> IS output k: whatever pin that output feeds
++                        // (another register's D, an enable, a cell pin) reads it too, though
++                        // no LUT does, so it is not this register's to complement.  (Taken
++                        // as private, the other register silently got the complement of its
++                        // D: two registers capturing one inverted value, one of them stored
++                        // inverted.)
+                         if (sit != luts.end() && !sit->second.ins.empty()
+-                            && readers[src].size() == 1)
++                            && readers[src].size() == 1 && src.compare(0, 2, "po") != 0)
+                             privp = &sit->second;
+                         if (privp && privp->ins.size() == 1 && privp->ins[0] == pi)
+                             continue;  // toggle
+                     }
+                     int gain = 0;
+                     const auto rit = readers.find(pi);
