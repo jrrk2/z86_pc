@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>z86_pc on the Xilinx VC707</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; }
+  video { width: 100%; height: auto; border-radius: 6px; background: #000; }
+  table { border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: .3rem .9rem .3rem 0; border-bottom: 1px solid #8884; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .sub { opacity: .75; margin-top: 0; }
+  code { font-size: .92em; }
+</style>
+</head>
+<body>
+<h1>z86_pc on the Xilinx VC707</h1>
+<p class="sub">An out-of-order IA-32 PC in an FPGA, running Doom from an SD card.</p>
+
+<video controls muted playsinline preload="metadata" poster="doom_loop.jpg">
+  <source src="doom_loop.mp4" type="video/mp4">
+  <a href="doom_loop.mp4">doom_loop.mp4</a>
+</video>
+
+<p>Doom 1.9 shareware starting under FreeDOS and playing its first demo: the board's HDMI output on a
+monitor, filmed with a phone. The PC is <a href="https://github.com/cavearr/z86_pc">z86_pc</a> (the z86
+superscalar out-of-order IA-32 core with ao486's peripherals) in its LITE profile at 25&nbsp;MHz, built
+with Vivado from RTL. The port to the VC707 is the
+<a href="https://github.com/jrrk2/z86_pc/tree/vc707/boards/vc707"><code>boards/vc707</code></a> directory
+of the <code>vc707</code> branch.</p>
+
+<p>On this board the PC has DDR3 memory through LiteDRAM, an SD card as its IDE disk (a small RISC-V
+processor beside the PC is the drive), an NE2000 on the board's Ethernet, VGA on HDMI, and the USB UART
+as COM1 and keyboard.</p>
+
+<table>
+<tr><th>Measured under DOS, 25 MHz</th><th></th><th>per MHz</th></tr>
+<tr><td>CoreMark, iterations/s</td><td class="n">34.1</td><td class="n">1.36</td></tr>
+<tr><td>Dhrystone 2.1, per second</td><td class="n">24,364</td><td class="n">975</td></tr>
+<tr><td>Whetstone, double precision, MIPS</td><td class="n">28.6</td><td class="n">1.14</td></tr>
+<tr><td>Doom <code>-timedemo demo3</code>, frames/s</td><td class="n">11.0</td><td></td></tr>
+</table>
+
+<p>The design is there as a large test case for an open FPGA flow (a Verilator-based synthesis mapper,
+nextpnr and prjxray); the bitstream in the film is Vivado's. Details, and what does not work yet, are in
+the <a href="https://github.com/jrrk2/z86_pc/blob/vc707/boards/vc707/README.md">board README</a>.</p>
+</body>
+</html>
