@@ -85,6 +85,8 @@ digits and symbols of a US keyboard with Shift as needed, Ctrl for control chara
 keys for the terminal's `ESC [ A..D`. Each key is pressed and released at once; there are no
 function keys, Page Up or Down, or Alt yet.
 
+To run the released bitstream and card image without building anything, see [INSTALL.md](INSTALL.md).
+
 ## Files
 
 | | |
@@ -172,7 +174,7 @@ decompressor's CRC: the first 32 KiB loaded (at `1000:0000`) is not what is on t
 rest is; unexplained.
 
 The boot monitor sets the text mode up itself (the font from the VGA BIOS's ROM) and prints on
-the screen with a copy to COM1 (simulated; not yet in a bitstream that has been run).
+the screen with a copy to COM1.
 
 **The open flow** maps the design (mapper at `312f072`, 25 MHz, no timing-driven passes; LITE
 with everything above): 338,481 LUT1..LUT6 cells (117,815 LUT6), 55,115 flip-flops, 11,080
