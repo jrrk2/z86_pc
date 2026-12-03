@@ -193,11 +193,24 @@ variable (below). Against the same RTL elsewhere:
 
 The mapper's structural netlist of the PC (`--struct-only-output`, simulated with a library of
 its primitives) runs the boot monitor and the BIOS's POST as the RTL does, clock for clock.
-Vivado places and routes the mapper's EDIF and meets timing (`make vivado`); that bitstream
-starts the board controller, which reads the SD card, but not the PC: the initial contents of
-a memory wider than 64 bits (the microcode ROM's rows are 72) lost their upper bits in the
-mapper. That is put right in the mapper's working tree and being tried; nextpnr has not been
-run on a netlist since the first day.
+Vivado places and routes the mapper's EDIF and meets timing (`make vivado`, 0.78 ns of setup
+slack at 25 MHz), and that bitstream boots FreeDOS from the SD card on the board and runs Doom.
+It took three more changes to the mapper, each a netlist made wrong with no diagnostic:
+
+- the initial contents of a memory wider than 64 bits (the microcode ROM's rows are 72) lost
+  their upper bits: the board controller started and the PC did not;
+- a register stored inverted had its D complemented in a node that was another register's D too
+  (`mapper-patches/0009`): the microsequencer's branch result came out inverted and the PC never
+  left the reset vector. Which registers are hit depends on the shape abc gives the logic, so
+  any change of options moved it;
+- a register declared inside a clocked block was read as 0 and dropped (`mapper-patches/0008`):
+  the IDE controller lost its buffer counter and the BIOS's ATA detect failed.
+
+The last two are in `mapper-patches/`; the first is in the mapper's working tree only, not yet
+a patch, and none of the three has a test in the mapper's suite yet. They were found by
+replaying the mapped core alone against the structural netlist's simulation, by abc's `cec` on
+the stages of the mapping, and by binding mapped modules into the RTL simulation (below).
+nextpnr has not yet produced a working bitstream of this netlist.
 
 `scripts/vivado_elab.tcl` and `scripts/cmp_rtl.py` set Vivado's elaboration of each module
 (`synth_design -rtl`) beside the mapper's structural netlist of it, in bits of registers,
@@ -206,8 +219,9 @@ before any LUT is made.
 
 ### The mapper
 
-`MAPPER` must be jrrk2/verilator's `synthesis` branch at `434d561` or later; `mapper-patches/` is
-what that adds to `ee67fd5` (branch `fix-sweep`), as a series. What z86 needed of the front end:
+`MAPPER` must be jrrk2/verilator's `synthesis` branch at `434d561` with `mapper-patches/0008`
+and `0009` and the memory fix above, or later with them in; `mapper-patches/` is what all of
+that but the memory fix adds to `ee67fd5` (branch `fix-sweep`), as a series. What z86 needed of the front end:
 
 - variables declared in a `begin` block inside an `always_comb` are temporaries of that block,
   not latches;
