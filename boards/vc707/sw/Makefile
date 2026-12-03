@@ -3,7 +3,7 @@
 # checkout against the headers generated with its LiteDRAM core.
 #
 #   make OUT=dir BIOS_ENTRY_SEG=0xf000 BIOS_ENTRY_OFF=0xe05b
-LEGEND64_DIR ?= $(HOME)/riscv
+LEGEND64_DIR ?= $(CURDIR)/../third_party/legend64
 OUT          ?= build
 CC           ?= gcc
 BIOS_ENTRY_SEG ?= 0xf000

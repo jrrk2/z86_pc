@@ -1,7 +1,7 @@
 From 312f0727af718f4d2cc6e182d3b0f91626d53c26 Mon Sep 17 00:00:00 2001
 From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
 Date: Wed, 2 Dec 2026 14:18:55 +0000
-Subject: [PATCH 5/5] struct: slices under a whole value, replaced keys at a
+Subject: [PATCH 5/7] struct: slices under a whole value, replaced keys at a
  merge, inputs a function assigns
 
 Three more faults that made the z86 PC's netlist wrong without a

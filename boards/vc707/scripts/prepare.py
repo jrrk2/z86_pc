@@ -30,8 +30,8 @@ def main():
     ap.add_argument('--z86-dir', type=Path, default=PC / 'z86')
     ap.add_argument('--extra', type=Path, nargs='*', default=[],
                     help='further source files, appended to sources.f as they are')
-    ap.add_argument('--lowrisc', type=Path, default=Path.home() / 'lowrisc-chip',
-                    help='lowrisc-chip checkout (branch legend64-vc707): the SD host')
+    ap.add_argument('--sdhost', type=Path, default=BOARD / 'third_party/lowrisc-fpga/board/vc707/src',
+                    help="the SD host's sources (lowrisc-fpga's board/vc707/src, the pinned submodule)")
     ap.add_argument('--vivado', action='store_true', help='also the rewrites Vivado synthesis needs')
     args = ap.parse_args()
 
@@ -55,11 +55,11 @@ def main():
         shutil.copyfile(f, src / 'z86/.build/microcode-rtl' / f.name)
 
     # lowRISC's SD host as legend64 has it on this board (sd_periph and what is under it)
-    sd = args.lowrisc.resolve() / 'fpga/board/vc707/src'
+    sd = args.sdhost.resolve()
     (src / 'sdhost').mkdir()
     for n in SDHOST:
         shutil.copyfile(sd / n, src / 'sdhost' / n)
-    shutil.copyfile(args.lowrisc.resolve() / 'src/main/verilog/sd_defines.h', src / 'sdhost/sd_defines.h')
+    shutil.copyfile(BOARD / 'rtl/third_party/sd_defines.h', src / 'sdhost/sd_defines.h')
 
     rtl_patches.apply(src, vivado=args.vivado)
 

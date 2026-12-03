@@ -1,7 +1,7 @@
 From fb3df48d11b353000562286114b0be7e0133bc2d Mon Sep 17 00:00:00 2001
 From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
 Date: Wed, 2 Dec 2026 08:47:00 +0000
-Subject: [PATCH 2/5] struct: slices replaced by a wider one are gone for good;
+Subject: [PATCH 2/7] struct: slices replaced by a wider one are gone for good;
  $countones of a signal
 
 Three faults that made the z86 CPU's netlist wrong without a diagnostic

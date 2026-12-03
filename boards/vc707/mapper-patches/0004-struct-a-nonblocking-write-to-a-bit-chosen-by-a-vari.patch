@@ -1,7 +1,7 @@
 From 4942a32398a417d9a6f6e4d443806d807f74882d Mon Sep 17 00:00:00 2001
 From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
 Date: Wed, 2 Dec 2026 11:26:44 +0000
-Subject: [PATCH 4/5] struct: a nonblocking write to a bit chosen by a variable
+Subject: [PATCH 4/7] struct: a nonblocking write to a bit chosen by a variable
  keeps what earlier ones left
 
 `q[head] <= 0; q[tail] <= 1;` in one clocked block: each write is a mux per

@@ -34,7 +34,19 @@ set mem_clks {}
 foreach c [get_clocks -include_generated_clocks sys_clk_p] {
     if {[lsearch -exact $core_clks $c] < 0} {lappend mem_clks $c}
 }
-set_clock_groups -asynchronous -group $mem_clks -group $core_clks
+# Ethernet, as in vivado_rtl.tcl, by cell type: the netlist's names are the mapper's
+set gt [get_cells -quiet -hierarchical -filter {REF_NAME == GTXE2_CHANNEL}]
+set eth_groups {}
+if {[llength $gt] == 1} {
+    create_clock -period 8.000 -name sgmii_refclk [get_ports sgmii_refclk_p]
+    create_clock -period 16.000 -name eth_txout [get_pins -of_objects $gt -filter {REF_PIN_NAME == TXOUTCLK}]
+    create_clock -period 16.000 -name eth_rxout [get_pins -of_objects $gt -filter {REF_PIN_NAME == RXOUTCLK}]
+    set eth_groups [list -group [get_clocks -include_generated_clocks eth_txout] \
+        -group [get_clocks -include_generated_clocks eth_rxout] -group [get_clocks sgmii_refclk]]
+}
+set_clock_groups -asynchronous -group $mem_clks -group $core_clks {*}$eth_groups
+set_false_path -to [get_ports -quiet {sdio_clk sdio_cmd sdio_dat[*] eth_rst_n HDMI_SPDIF IIC_MUX_RESET_B}]
+set_false_path -from [get_ports -quiet {sdio_cmd sdio_dat[*]}]
 set_false_path -to [get_ports {LED[*] UART_TX bpi_addr[*] bpi_dq[*] bpi_ce_n bpi_oe_n bpi_we_n bpi_adv_n}]
 set_false_path -from [get_ports {GPIO_DIP_SW[*] GPIO_SW[*] UART_RX sys_rst bpi_dq[*]}]
 puts "system clocks: $core_clks (netlist period $period ns)"

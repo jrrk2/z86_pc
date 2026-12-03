@@ -22,8 +22,13 @@ MAPPER_FLAGS ?= --map-only-bram-x2-x4 --map-only-no-wide-lut
 PC   := $(abspath ../..)
 Z86_DIR ?= $(PC)/z86
 CPU  := $(abspath $(Z86_DIR))
-LEGEND64_DIR ?= $(HOME)/riscv
-LOWRISC_DIR  ?= $(HOME)/lowrisc-chip
+LEGEND64_DIR ?= $(CURDIR)/third_party/legend64
+# RTL borrowed from other projects: submodules under third_party/, each at the commit this board was
+# built and tried with (third_party/README.md); a file no repository holds is in rtl/third_party/
+SDHOST_DIR   ?= $(CURDIR)/third_party/lowrisc-fpga/board/vc707/src
+ETHMIN_DIR   ?= $(CURDIR)/third_party/synthgui/projects/vc707_ethmin-src
+LITEDRAM_CORE ?= $(CURDIR)/rtl/third_party/litedram_core_open.v
+export ETHMIN_DIR LITEDRAM_CORE
 SYNTHGUI_DIR ?= $(HOME)/synthgui
 SYNTHCLI ?= $(SYNTHGUI_DIR)/build/synthcli
 SYNTHGUI ?= $(SYNTHGUI_DIR)/build/synthgui
@@ -48,14 +53,14 @@ $(OUT)/rom_lo.hex: sw/*.c sw/*.S sw/*.h sw/ddr/* sw/link.ld scripts/mkrom.py $(P
 rom: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
 # the board controller's program (the SD card as the IDE disk)
 $(OUT)/bmc.hex: bmc/main.c bmc/crt0.S bmc/link.ld bmc/Makefile
-	$(MAKE) -C bmc OUT=$(OUT)/bmc LEGEND64_DIR=$(LEGEND64_DIR)
+	$(MAKE) -C bmc OUT=$(OUT)/bmc
 	cp $(OUT)/bmc/bmc.hex $@
 
 # ---------------------------------------------------------------- open flow
 project: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
 	$(MAKE) -C $(CPU) microcode-rtl PYTHON=$(PYTHON)
-	$(PYTHON) scripts/prepare.py --out $(OUT) --z86-dir $(CPU) --lowrisc $(LOWRISC_DIR)
-	$(PYTHON) scripts/gen_project.py --out $(OUT) --legend64 $(LEGEND64_DIR) --mapper $(MAPPER) \
+	$(PYTHON) scripts/prepare.py --out $(OUT) --z86-dir $(CPU) --sdhost $(SDHOST_DIR)
+	$(PYTHON) scripts/gen_project.py --out $(OUT) --legend64 $(LEGEND64_DIR) --ethmin $(ETHMIN_DIR) --litedram-core $(LITEDRAM_CORE) --mapper $(MAPPER) \
 		--clk-mhz $(CLK_MHZ) $(foreach d,$(DEFINES),--define $(d)) \
 		--timing-passes $(TIMING_PASSES) --max-fanout $(MAX_FANOUT) \
 		$(if $(MAPPER_FLAGS),--mapper-flags '$(MAPPER_FLAGS)')
@@ -83,7 +88,7 @@ VIVADO_STOP ?=
 vivado-rtl: $(OUT)/rom_lo.hex $(OUT)/bmc.hex
 	$(MAKE) -C $(CPU) microcode-rtl PYTHON=$(PYTHON)
 	mkdir -p $(OUT)/vivado_rtl
-	$(PYTHON) scripts/prepare.py --out $(OUT)/vivado_rtl --z86-dir $(CPU) --lowrisc $(LOWRISC_DIR) --vivado
+	$(PYTHON) scripts/prepare.py --out $(OUT)/vivado_rtl --z86-dir $(CPU) --sdhost $(SDHOST_DIR) --vivado
 	cp $(OUT)/z86_vc707_open.xdc $(OUT)/vivado_rtl/ 2>/dev/null || cp constraints/z86_vc707_open.xdc $(OUT)/vivado_rtl/
 	cd $(OUT)/vivado_rtl && $(VIVADO) -mode batch -nojournal -log vivado.log -source $(CURDIR)/scripts/vivado_rtl.tcl \
 		-tclargs $(OUT)/vivado_rtl $(LEGEND64_DIR) "$(DEFINES)" $(shell $(PYTHON) -c 'print(1000.0/$(CLK_MHZ))') $(OUT) $(VIVADO_STOP)
@@ -93,9 +98,9 @@ gui: project
 # ---------------------------------------------------------------- simulation
 # Needs a Verilator recent enough for the z86 sources; the mapper's own tree is one.
 VERILATOR_SIM_ROOT ?= $(MAPPER)
-SDSRC := $(LOWRISC_DIR)/fpga/board/vc707/src
+SDSRC := $(SDHOST_DIR)
 # the card in the simulation: legend64's model (its dual-issue branch has it)
-SD_MODEL ?= $(LEGEND64_DIR)/build/dual-issue/fpga/tb/sd_model.sv
+SD_MODEL ?= $(CURDIR)/tb/third_party/sd_model.sv
 SIM_ARGS ?=
 SIM_THREADS ?= 8
 SIM_VFLAGS ?=
@@ -109,7 +114,7 @@ sim-build:
 		-Wno-fatal -Wno-PINMISSING -Wno-TIMESCALEMOD -Wno-PINCONNECTEMPTY -Wno-USEBEFOREDECL -Wno-BLKANDNBLK \
 		-f rtl/files.f -f $(SIM)/platform.f $(PC)/rtl/pc_memory.sv \
 		$(LEGEND64_DIR)/fpga/rtl/legend_uart16550.sv $(LEGEND64_DIR)/fpga/rtl/legend_flash.sv \
-		+incdir+$(LOWRISC_DIR)/src/main/verilog $(addprefix $(SDSRC)/,sd_crc_7.v sd_crc_16.v sd_cmd_serial_host.v sd_data_serial_host.sv sd_top.sv sd_periph.sv) \
+		+incdir+$(CURDIR)/rtl/third_party $(addprefix $(SDSRC)/,sd_crc_7.v sd_crc_16.v sd_cmd_serial_host.v sd_data_serial_host.sv sd_top.sv sd_periph.sv) \
 		$(SD_MODEL) \
 		$(PC)/boards/vc707/rtl/z86_vc707_mem.sv $(PC)/boards/vc707/rtl/z86_vc707_io.sv $(PC)/boards/vc707/rtl/z86_vc707_keys.sv \
 		$(PC)/boards/vc707/rtl/z86_vc707_ne2000.sv $(LEGEND64_DIR)/fpga/rtl/legend_eth.sv \

@@ -12,12 +12,14 @@
   Derived from [z486_XL](https://github.com/nand2mario/z486_XL) (by nand2mario).
 - **VC707 board (`boards/vc707/`):**
   The board top follows `legend64_vc707.sv` of [legend64](https://github.com/jrrk2) (by Jonathan Kimmitt, **Apache-2.0**) and
-  includes its `legend_freq` module; `sw/ddr/glue.c` is after legend64's file of that name. The build reads, and does not
-  include, legend64's LiteDRAM core, line adapter, 16550 UART and flash bus, and LiteX's `liblitedram` (**BSD-2-Clause**)
-  from legend64's LiteX checkout. The SD host (`sd_periph` and what is under it) is likewise read, not included, from
-  [lowrisc-chip](https://github.com/lowRISC/lowrisc-chip) as legend64 has it on this board (Solderpad Hardware License 0.51);
+  includes its `legend_freq` module; `sw/ddr/glue.c` is after legend64's file of that name. The build takes legend64's
+  line adapter, 16550 UART and flash bus, and LiteX's `liblitedram` (**BSD-2-Clause**), from the `third_party/legend64`
+  submodule; `rtl/third_party/litedram_core_open.v` is the LiteDRAM core legend64's build generates (LiteX, **BSD-2-Clause**)
+  and `tb/third_party/sd_model.sv` legend64's SD card model (**Apache-2.0**). The SD host (`sd_periph` and what is under it)
+  is in the `third_party/lowrisc-fpga` submodule (lowRISC's, Solderpad Hardware License 0.51; parts are OpenCores', **LGPL**,
+  as is `rtl/third_party/sd_defines.h`; `sd_top.sv` there carries a Xilinx notice);
   `bmc/main.c` follows that checkout's monitor driver for it (`fpga/board/vc707/sw/lowrisc_sd.h`) and this
-  repository's `linux/userspace/z86-ide.c`. The Ethernet PHY and MAC under the NE2000 are read, not included, from
+  repository's `linux/userspace/z86-ide.c`. The Ethernet PHY and MAC under the NE2000 are from the submodules:
   legend64 (`legend_sgmii`, `legend_eth`'s FIFOs) and synthgui's `vc707_ethmin` sources (LiteEth's SGMII PHY, **BSD-2-Clause**;
   `eth_mac_1g` of verilog-ethernet, **MIT**). `rtl/third_party/picorv32.v` is [PicoRV32](https://github.com/YosysHQ/picorv32)
   (by Claire Xenia Wolf, **ISC**), included unchanged.

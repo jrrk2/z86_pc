@@ -1,9 +1,10 @@
 # The board controller's program (bmc.hex: 4096 words for z86_vc707_bmc's block RAM), RV32IM,
 # built with legend64's RISC-V toolchain.
 #   make OUT=dir
-LEGEND64_DIR ?= $(HOME)/riscv
+# the RISC-V compiler: a tool of the machine, not a source of this build (legend64's, if it is there)
+RISCV_TOOLS  ?= $(HOME)/riscv/tools/root/usr/bin
 OUT ?= build
-P   ?= $(LEGEND64_DIR)/tools/root/usr/bin/riscv64-unknown-elf-
+P   ?= $(RISCV_TOOLS)/riscv64-unknown-elf-
 CFLAGS := -march=rv32im -mabi=ilp32 -Os -Wall -ffreestanding -fno-builtin -nostdlib -ffunction-sections -fdata-sections
 
 all: $(OUT)/bmc.hex

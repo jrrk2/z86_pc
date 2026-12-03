@@ -17,6 +17,15 @@ _start:
     call  load
     movw  $6, %bx               /* the system: KSECTS sectors, 64 at a time */
     movw  $0x1000, %dx
+#ifdef SINGLE                   /* a sector at a time */
+1:  movw  $1, %cx
+    call  load
+    incw  %bx
+    addw  $0x0020, %dx
+    cmpw  $(6 + KSECTS), %bx
+    jb    1b
+    jmp   7f
+#endif
 1:  movw  $64, %cx
     call  load
 #ifdef SUMS                     /* the sum of each sector's words in the first chunk, to compare with the file's */
@@ -59,6 +68,7 @@ _start:
     addw  $0x0800, %dx
     cmpw  $(6 + KSECTS), %bx
     jb    1b
+7:
     movw  $m_go, %si
     call  puts
     movw  $0x9000, %ax

@@ -1,3 +1,12 @@
 [submodule "z86"]
 	path = z86
 	url = https://github.com/nand2mario/z86.git
+[submodule "boards/vc707/third_party/lowrisc-fpga"]
+	path = boards/vc707/third_party/lowrisc-fpga
+	url = https://github.com/jrrk2/lowrisc-fpga.git
+[submodule "boards/vc707/third_party/legend64"]
+	path = boards/vc707/third_party/legend64
+	url = https://github.com/jrrk2/legend64.git
+[submodule "boards/vc707/third_party/synthgui"]
+	path = boards/vc707/third_party/synthgui
+	url = https://github.com/jrrk2/synthgui.git

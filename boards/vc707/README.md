@@ -9,7 +9,7 @@ the same RTL it boots FreeDOS from an SD card, with the picture on HDMI.
 The VC707 has no processor beside the FPGA, so nothing here uses `linux/` or `z86-run`. The board
 side is [legend64](https://github.com/jrrk2)'s: its LiteDRAM DDR3 core and line adapter, its 16550
 UART, its BPI flash bus and its SGMII Ethernet PHY and MAC, with the same pins, and the SD host
-legend64 has on this board (lowRISC's, from the `lowrisc-chip` checkout). `z86_vc707.sv` is `legend64_vc707.sv` with the PC
+legend64 had on this board (lowRISC's). `z86_vc707.sv` is `legend64_vc707.sv` with the PC
 in the place of the RISC-V SoC.
 
 | | |
@@ -57,8 +57,8 @@ The PC's IDE controller (`rtl/pc/soc/ide.v`) is a drive's registers with nothing
 on the Zynq boards Linux on the host carries out every command over the PC's management bus
 (`linux/userspace/z86-ide.c`). Here a PicoRV32 beside the PC does (`rtl/z86_vc707_bmc.sv`, its
 program `bmc/main.c`, 6 KiB of RV32IM in 16 KiB of block RAM): it brings the card up through
-lowRISC's SD host (`sd_periph` of `lowrisc-chip`, `fpga/board/vc707/src`, branch
-`legend64-vc707`, read from that checkout when the sources are prepared; the sequences are those
+lowRISC's SD host (`sd_periph`, in the `third_party/lowrisc-fpga` submodule, with its original
+registers and not the SDHCI ones later commits there put in front of it; the sequences are those
 of legend64's monitor driver for it), answers IDENTIFY, reads, writes and the housekeeping
 commands a sector at a time through the host's buffer, tells the PC which drives there are and
 that the floppy drives are empty, and fills in the CMOS memory the BIOS reads its set-up from.
@@ -115,12 +115,14 @@ it makes the picture itself (the other boards' host draws it).
 
 ## Building
 
-Needs, beside this repository: legend64 (`LEGEND64_DIR`, default `~/riscv`, for the memory
-controller, UART, flash bus and its LiteX checkout; the SD card model of the simulation is on its
-`dual-issue` branch, `SD_MODEL`; its RISC-V toolchain builds the board controller's program),
-lowrisc-chip (`LOWRISC_DIR`, default `~/lowrisc-chip`, for the SD host), synthgui's `vc707_ethmin`
-sources (the Ethernet PHY and MAC), and for the open flow synthgui (`SYNTHGUI_DIR`, default `~/synthgui`) and the mapper
-(`MAPPER`, its `VERILATOR_ROOT`).
+The RTL borrowed from other projects (legend64's memory controller side, UART, flash bus and
+Ethernet wrapper; the Ethernet PHY and MAC; lowRISC's SD host) is in submodules under
+`third_party/`, each held at the commit this board was built and tried with, so that it does not
+change when its upstream does: see [third_party/README.md](third_party/README.md).
+`git submodule update --init --recursive` fetches them. Tools are taken from where they are
+installed: a RISC-V gcc for the board controller's program (`RISCV_TOOLS`), Vivado, and for the
+open flow synthgui (`SYNTHGUI_DIR`, default `~/synthgui`) and the mapper (`MAPPER`, its
+`VERILATOR_ROOT`).
 
 ```sh
 make -C boards/vc707 sim                   # boot monitor, then the BIOS's POST, no card (7 minutes)
@@ -176,17 +178,35 @@ rest is; unexplained.
 The boot monitor sets the text mode up itself (the font from the VGA BIOS's ROM) and prints on
 the screen with a copy to COM1.
 
-**The open flow** maps the design (mapper at `312f072`, 25 MHz, no timing-driven passes; LITE
-with everything above): 338,481 LUT1..LUT6 cells (117,815 LUT6), 55,115 flip-flops, 11,080
-`CARRY4`, 19 `DSP48E1`. The mapper's structural netlist of the PC (`--struct-only-output`,
-simulated with a library of its primitives) runs the boot monitor and the BIOS's POST as the RTL
-does. The LUT netlist has not been simulated since the mapper was put right, and nextpnr has not
-placed it: on the netlist of the first day (wrong, as it turned out; 62% of `SLICE_LUTX`) its
-legaliser gave up in the third placer iteration with 28,055 LUT cells unplaced.
+**The open flow** maps the design (mapper at `434d561`, 25 MHz, no timing-driven passes; LITE
+with everything above) to 197,338 LUT1..LUT6 cells (59,523 LUT6), 55,115 flip-flops and 10,309
+`CARRY4`; it was 338,481 LUTs before the mapper placed selects by the values of their index
+variable (below). Against the same RTL elsewhere:
+
+| | LUTs as logic | LUT6 | flip-flops | `CARRY4` | slices |
+|---|---|---|---|---|---|
+| Vivado 2021.1 from RTL, routed | 90,851 | 46,429 | 45,441 | 3,916 | 28,550 |
+| yosys 0.64 with yosys-slang, after synthesis | 112,905 | 17,638 | 45,790 | 3,662 | |
+| the mapper | 197,338 | 59,523 | 55,115 | 10,309 | |
+| the mapper's EDIF after Vivado's `opt_design`, routed | 143,578 | 45,156 | 53,704 | 9,456 | 51,475 |
+| sv2v 0.0.13 and yosys 0.65 (both patched to take the RTL), after synthesis | 210,652 | 35,117 | 46,852 | 4,316 | |
+
+The mapper's structural netlist of the PC (`--struct-only-output`, simulated with a library of
+its primitives) runs the boot monitor and the BIOS's POST as the RTL does, clock for clock.
+Vivado places and routes the mapper's EDIF and meets timing (`make vivado`); that bitstream
+starts the board controller, which reads the SD card, but not the PC: the initial contents of
+a memory wider than 64 bits (the microcode ROM's rows are 72) lost their upper bits in the
+mapper. That is put right in the mapper's working tree and being tried; nextpnr has not been
+run on a netlist since the first day.
+
+`scripts/vivado_elab.tcl` and `scripts/cmp_rtl.py` set Vivado's elaboration of each module
+(`synth_design -rtl`) beside the mapper's structural netlist of it, in bits of registers,
+multiplexers, comparators and adders: where the mapper's representation is larger than it need be,
+before any LUT is made.
 
 ### The mapper
 
-`MAPPER` must be jrrk2/verilator's `synthesis` branch at `312f072` or later; `mapper-patches/` is
+`MAPPER` must be jrrk2/verilator's `synthesis` branch at `434d561` or later; `mapper-patches/` is
 what that adds to `ee67fd5` (branch `fix-sweep`), as a series. What z86 needed of the front end:
 
 - variables declared in a `begin` block inside an `always_comb` are temporaries of that block,

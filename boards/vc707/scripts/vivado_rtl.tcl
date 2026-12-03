@@ -10,11 +10,11 @@ set out [pwd]
 
 set f [open $run/sources.f]; set files [split [string trim [read $f]] \n]; close $f
 foreach n {legend_uart16550.sv legend_flash.sv litedram_line_adapter.sv legend_eth.sv legend_sgmii.sv} { lappend files $legend/fpga/rtl/$n }
-# the SGMII PHY and the MAC under legend_sgmii: synthgui's vc707_ethmin sources, as legend64 takes them
-set ethmin [expr {[info exists ::env(SYNTHGUI_DIR)] ? $::env(SYNTHGUI_DIR) : "$::env(HOME)/synthgui"}]/projects/vc707_ethmin-src
+# the SGMII PHY and the MAC under legend_sgmii (ETHMIN_DIR), and the LiteDRAM core (LITEDRAM_CORE): the Makefile's
+set ethmin $::env(ETHMIN_DIR)
 foreach n {liteeth_sgmii_phy.v eth_mac_1g.sv axis_gmii_rx.sv rgmii_lfsr.sv} { lappend files $ethmin/$n }
 lappend files $legend/fpga/third_party/verilog-ethernet/axis_gmii_tx.sv
-lappend files $legend/build/synthgui/litedram_core_open.v
+lappend files $::env(LITEDRAM_CORE)
 foreach n $files {
     if {[file extension $n] eq ".sv"} { read_verilog -sv $n } else { read_verilog -sv $n }
 }

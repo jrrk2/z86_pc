@@ -17,6 +17,8 @@ BOARD = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser(description=__doc__)
 ap.add_argument('--out', type=Path, required=True, help='run directory (holds sources.f, rom_lo.hex, rom_hi.hex)')
 ap.add_argument('--legend64', type=Path, required=True, help='legend64 repository')
+ap.add_argument('--ethmin', type=Path, required=True, help="the Ethernet PHY and MAC sources (synthgui's vc707_ethmin-src)")
+ap.add_argument('--litedram-core', type=Path, required=True, help='the LiteDRAM core for the open flow')
 ap.add_argument('--mapper', type=Path, help="VERILATOR_ROOT of the mapper to use, if not synthgui's own")
 ap.add_argument('--clk-mhz', type=float, default=25.0, help='system clock; 1000/clk must suit the MMCM')
 ap.add_argument('--define', action='append', default=[], help='further Verilog defines (Z86_PROFILE_LITE)')
@@ -50,10 +52,10 @@ sources = (out / 'sources.f').read_text().split()
 sources += [str(legend / 'fpga/rtl' / f) for f in
             ('legend_uart16550.sv', 'legend_flash.sv', 'litedram_line_adapter.sv', 'legend_eth.sv',
              'legend_sgmii.sv')]
-ethmin = Path.home() / 'synthgui/projects/vc707_ethmin-src'
+ethmin = args.ethmin.resolve()
 sources += [str(ethmin / f) for f in ('liteeth_sgmii_phy.v', 'eth_mac_1g.sv', 'axis_gmii_rx.sv', 'rgmii_lfsr.sv')]
 sources.append(str(legend / 'fpga/third_party/verilog-ethernet/axis_gmii_tx.sv'))
-sources.append(str(legend / 'build/synthgui/litedram_core_open.v'))
+sources.append(str(args.litedram_core.resolve()))
 
 params = [f'-GSYS_DIV={div:.3f}', f'-GCLK_HZ={clk_hz}', f'-GBUILD_ID={args.build_id}',
           f"-GROM_LO_HEX='\"{out}/rom_lo.hex\"'", f"-GROM_HI_HEX='\"{out}/rom_hi.hex\"'",
