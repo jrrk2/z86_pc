@@ -219,9 +219,23 @@ paired with a LUT6 then fails an assertion after placement. `mapper-patches/0012
 constants to the reading partitions before abc maps them and folds what is left: 59,456 LUT6
 become 50,355 and 33,693 LUT5 26,621. Through Vivado that is 140,497 LUTs as logic and 51,276
 slices (144,006 and 51,951 before it), timing met with 0.06 ns of setup slack, and the
-bitstream boots FreeDOS and runs Doom on the board. nextpnr has not yet produced a working
-bitstream of either netlist: its static placer stops on an assertion of its own
-(`placer_static.cc`, a wirelength term no longer finite).
+bitstream boots FreeDOS and runs Doom on the board.
+
+nextpnr places and routes that netlist (default placer, 5 h 40 min on one thread), and **its
+bitstream works on the board**: FreeDOS from the SD card, Whetstone, Quake and a DHCP lease
+through the NE2000, with no Vivado in the path. It does not meet timing: `clk_sys` 23.37 MHz
+against 25, the two Ethernet clocks 122.55 and 114.47 MHz against 125, and 22 hold violations
+left after the hold fixer. The DDR3 data pads are without their DCI termination, which nextpnr
+drops, and the memory levels and tests all the same. Two things stand between `make pnr` and
+`make bit`:
+
+- nextpnr writes `LVCMOS18.DRIVE.I12_I8` on the 41 LVCMOS18 pads of the 1.8 V banks, a feature
+  prjxray-db's `virtex7` does not have; `fasm2frames` refuses it, and the lines have to come out
+  of the FASM by hand (Vivado's bitstream, decoded, has none there either);
+- the static placer (`--placer static`) stops on an assertion: a single-precision `exp()` in its
+  wirelength model overflows on a net spanning more than about 355 rows of the placer's grid,
+  and this device's has 358
+  ([openXC7/nextpnr#288](https://github.com/openXC7/nextpnr/pull/288)).
 
 `scripts/vivado_elab.tcl` and `scripts/cmp_rtl.py` set Vivado's elaboration of each module
 (`synth_design -rtl`) beside the mapper's structural netlist of it, in bits of registers,
