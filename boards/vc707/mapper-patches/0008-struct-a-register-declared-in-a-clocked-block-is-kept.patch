@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
 Date: Thu, 3 Dec 2026 20:00:00 +0000
-Subject: [PATCH 8/9] struct: a register declared inside a clocked block is kept
+Subject: [PATCH 08/12] struct: a register declared inside a clocked block is kept
 
 A variable declared in the begin block of a clocked always is static: Verilator
 records its default initialiser as an InitialStaticStmt (an assignment of CReset)

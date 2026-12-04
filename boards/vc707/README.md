@@ -206,11 +206,22 @@ It took three more changes to the mapper, each a netlist made wrong with no diag
 - a register declared inside a clocked block was read as 0 and dropped (`mapper-patches/0008`):
   the IDE controller lost its buffer counter and the BIOS's ATA detect failed.
 
-The last two are in `mapper-patches/`; the first is in the mapper's working tree only, not yet
-a patch, and none of the three has a test in the mapper's suite yet. They were found by
-replaying the mapped core alone against the structural netlist's simulation, by abc's `cec` on
-the stages of the mapping, and by binding mapped modules into the RTL simulation (below).
-nextpnr has not yet produced a working bitstream of this netlist.
+All three are in `mapper-patches/` (`0010` is the first); none has a test in the mapper's suite
+yet. They were found by replaying the mapped core alone against the structural netlist's
+simulation, by abc's `cec` on the stages of the mapping, by the mapper's own random-simulation
+checks (`mapper-patches/0011`, `V3MAP_CHECK_CHAINS=1`), and by binding mapped modules into the
+RTL simulation (below).
+
+The mapper maps an instance at a time, and a partition's output that abc proved constant was a
+free input to the partitions reading it: 69,027 LUT inputs on 23,049 LUTs of that netlist were
+tied to 0 or 1. Vivado's `opt_design` folds them; nextpnr does not, and its check of a LUT5
+paired with a LUT6 then fails an assertion after placement. `mapper-patches/0012` gives such
+constants to the reading partitions before abc maps them and folds what is left: 59,456 LUT6
+become 50,355 and 33,693 LUT5 26,621. Through Vivado that is 140,497 LUTs as logic and 51,276
+slices (144,006 and 51,951 before it), timing met with 0.06 ns of setup slack, and the
+bitstream boots FreeDOS and runs Doom on the board. nextpnr has not yet produced a working
+bitstream of either netlist: its static placer stops on an assertion of its own
+(`placer_static.cc`, a wirelength term no longer finite).
 
 `scripts/vivado_elab.tcl` and `scripts/cmp_rtl.py` set Vivado's elaboration of each module
 (`synth_design -rtl`) beside the mapper's structural netlist of it, in bits of registers,
@@ -220,8 +231,8 @@ before any LUT is made.
 ### The mapper
 
 `MAPPER` must be jrrk2/verilator's `synthesis` branch at `434d561` with `mapper-patches/0008`
-and `0009` and the memory fix above, or later with them in; `mapper-patches/` is what all of
-that but the memory fix adds to `ee67fd5` (branch `fix-sweep`), as a series. What z86 needed of the front end:
+to `0012`, or later with them in (`e483de3` has `0008` to `0010`); `mapper-patches/` is what
+all of that adds to `ee67fd5` (branch `fix-sweep`), as a series. What z86 needed of the front end:
 
 - variables declared in a `begin` block inside an `always_comb` are temporaries of that block,
   not latches;

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Dr Jonathan Richard Robert Kimmitt <jonathan@kimmitt.uk>
 Date: Thu, 3 Dec 2026 20:00:00 +0000
-Subject: [PATCH 9/9] map: a node that is itself an output is not one register's to complement
+Subject: [PATCH 09/12] map: a node that is itself an output is not one register's to complement
 
 Storing a register inverted complements its D cone.  Where D was a buffer of a node no
 other LUT reads, that node was complemented in place.  But abc names a node by an output
